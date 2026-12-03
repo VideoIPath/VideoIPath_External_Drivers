@@ -81,7 +81,7 @@ The build context is a deny-by-default allowlist: Cargo manifests/lock and Rust 
 
 The [`Dockerfile`](Dockerfile) defines the exact builder and runtime image pins.
 [`Cargo.lock`](Cargo.lock) records the Rust dependency versions. The
-[Rust example CI workflow](../../.github/workflows/rust-example.yml) defines the
+[repository CI workflow](../../.github/workflows/ci.yml) defines the
 build, vulnerability scans, and container smoke test. A multi-architecture base
 image does not establish that the driver was tested on every architecture.
 
@@ -196,7 +196,7 @@ cargo test --locked --test deployment_contract -- --ignored
 sh scripts/check-compose.sh
 ```
 
-See the [CI workflow](../../.github/workflows/rust-example.yml) for the current
+See the [CI workflow](../../.github/workflows/ci.yml) for the current
 automated checks and [VALIDATION.md](VALIDATION.md) for dated results and their
 scope. Live target acceptance requires the commissioning checks below.
 

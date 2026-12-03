@@ -5,6 +5,7 @@
   validate-driver.py config <driver-config.json>...        declaration: schema and cross-field rules
   validate-driver.py release <dir> [--tag T]                driver-release.json, every asset and the OCI archive
   validate-driver.py fixtures                               run schemas/tests/*.cases.json
+  validate-driver.py values <driver>/tests/declared-values.json  validate one driver's value fixtures
 
 driver-config.json may use schemaVersion 1 or 2; each is
 validated against its own schema.
@@ -218,6 +219,8 @@ def main():
     release.add_argument("directory", type=Path)
     release.add_argument("--tag", help="the release tag, e.g. drivers/rust-example/v0.4.0")
     commands.add_parser("fixtures", help="run the schema fixtures")
+    values = commands.add_parser("values", help="check one driver's declared-value fixtures")
+    values.add_argument("path", type=Path)
     directory = commands.add_parser("directory", help="report whether Driver Hub can build and deploy drivers")
     directory.add_argument("directories", nargs="*", type=Path)
     directory.add_argument("--all", action="store_true", help="every driver directory in the repository")
@@ -231,6 +234,8 @@ def main():
         ok = check_configs(args.paths)
     elif args.command == "release":
         ok = check_release(args.directory, args.tag)
+    elif args.command == "values":
+        ok = report(f"{args.path}#", contract.declared_values_errors(args.path))
     else:
         ok = run_fixtures()
     sys.exit(0 if ok else 1)

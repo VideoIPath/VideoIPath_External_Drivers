@@ -28,7 +28,7 @@ Contributed driver code must be distributable under this repository's [GNU GPL v
 
 ## Optional: support Driver Hub and publish a release
 
-Driver Hub can build, deploy and monitor a driver that meets its requirements. They are described in [Driver Hub compatibility](Drivers/RELEASING.md#driver-hub-compatibility), with a checklist. Pull requests show an informational report of whether Driver Hub could build and deploy each driver; it never blocks merging or releasing.
+Driver Hub can build, deploy and monitor a driver that meets its requirements. They are described in [Driver Hub compatibility](Drivers/RELEASING.md#driver-hub-compatibility), with a checklist. Pull requests affecting drivers show an informational report of whether Driver Hub could build and deploy those drivers; it never blocks merging or releasing.
 
 To make a tested driver discoverable and installable by version, follow [Publishing a driver release](Drivers/RELEASING.md). Keep its `driver-config.json` input declaration beside the source and ask a repository publisher to release the tested image with its offline deployment files. Source-only contributions follow the usual pull request process and need no declaration, tag, or release.
 
