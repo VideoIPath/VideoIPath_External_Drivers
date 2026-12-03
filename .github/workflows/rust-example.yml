@@ -1,9 +1,9 @@
 name: Rust example
 on:
   push:
-    paths: ['examples/rust_example/**', 'Drivers/schemas/**', 'tools/**', '.github/workflows/rust-example.yml']
+    paths: ['examples/rust_example/**', 'schemas/**', 'tools/**', '.github/workflows/rust-example.yml']
   pull_request:
-    paths: ['examples/rust_example/**', 'Drivers/schemas/**', 'tools/**', '.github/workflows/rust-example.yml']
+    paths: ['examples/rust_example/**', 'schemas/**', 'tools/**', '.github/workflows/rust-example.yml']
   workflow_dispatch:
 
 # Fork contributions can validate the example but cannot publish packages or access secrets.

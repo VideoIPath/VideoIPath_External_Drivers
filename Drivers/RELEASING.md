@@ -12,8 +12,8 @@ Attach these four files to the **same GitHub Release**:
 
 | Asset | Contents |
 | --- | --- |
-| `driver-release.json` | Version, source, platforms, and identities of the other three files. See the [release record schema](schemas/driver-release-v1.schema.json). |
-| `driver-config.json` | Byte-for-byte copy of the input declaration in the tagged driver directory. See the [input declaration schema](schemas/driver-config-v1.schema.json). Actual site settings never go here. |
+| `driver-release.json` | Version, source, platforms, and identities of the other three files. See the [release record schema](../schemas/driver-release-v1.schema.json). |
+| `driver-config.json` | Byte-for-byte copy of the input declaration in the tagged driver directory. See the [input declaration schema](../schemas/driver-config-v1.schema.json). Actual site settings never go here. |
 | `<name>.oci.tar.gz` | A gzip-compressed OCI image layout: `oci-layout`, `index.json`, and all referenced blobs. `index.json` points to one released manifest or multi-platform index. No external layers, builds or registry access may be needed at installation. |
 | `deployment.tar.gz` | At its root: `README.md`, `compose.yaml`, and `RELEASE-NOTES.md`. Include referenced runtime files and redistribution notices at their documented relative paths. Package only reviewed regular files and directories; exclude site data, credentials and links outside the package. |
 
@@ -241,7 +241,7 @@ Read the value at startup and use it for `get_structure.data.label`. Preserve yo
 
 ### Declaration `schemaVersion` 2
 
-> **Driver Hub reads version 2. Older Driver Hub releases refuse it**, both in a published release and when building from source. If sites you support may still run an older Driver Hub, keep a version 1 release available for them. Move a driver to version 2 only in a **new** driver version: never change the assets of an existing one. The [shared fixtures](schemas/tests/) define the rules and reason codes that this repository and Driver Hub both apply; change them only together.
+> **Driver Hub reads version 2. Older Driver Hub releases refuse it**, both in a published release and when building from source. If sites you support may still run an older Driver Hub, keep a version 1 release available for them. Move a driver to version 2 only in a **new** driver version: never change the assets of an existing one. The [shared fixtures](../schemas/tests/) define the rules and reason codes that this repository and Driver Hub both apply; change them only together.
 
 Version 1 can say that an input is a non-empty string, but not that the driver accepts only `wss://` URLs, or only five log levels. Version 2 lets a driver declare those rules for one input at a time, so Driver Hub can check each value before deployment and before reserving a token, whether the value came from the operator, the site or a default. It is [version 1](#declaration-driver-configjson) with `"schemaVersion": 2` and two more input properties:
 
@@ -264,7 +264,7 @@ A URL value is accepted only in canonical form, the form a URL parser reads with
 4. The path is compared with `path` character for character: case-sensitive, with no percent-decoding and no resolution of `.` or `..`. An empty path is not `/`. Declare `path` in the same form: starting with `/`, no dot segments (also not `%2E`), and percent-escapes in uppercase hex.
 5. A `?` or `#` is present even when nothing follows it.
 
-A value that is not canonical gets `url_invalid` and no other URL reason. Otherwise every rule it breaks is reported: `url_scheme`, `url_credentials`, `url_path`, `url_query`, `url_fragment`. These, `not_in_enum`, `too_short`, `too_long`, `below_minimum`, `above_maximum` and `wrong_type` are the reason codes Driver Hub reports to operators; the [value fixtures](schemas/tests/driver-config-values.cases.json) define each one. The host is not looked up or compared with anything.
+A value that is not canonical gets `url_invalid` and no other URL reason. Otherwise every rule it breaks is reported: `url_scheme`, `url_credentials`, `url_path`, `url_query`, `url_fragment`. These, `not_in_enum`, `too_short`, `too_long`, `below_minimum`, `above_maximum` and `wrong_type` are the reason codes Driver Hub reports to operators; the [value fixtures](../schemas/tests/driver-config-values.cases.json) define each one. The host is not looked up or compared with anything.
 
 A VideoIPath registration URL is the **base** URL, without a query. The driver adds its own stable `node_id` when it opens the socket, so declare `"allowQuery": false` for it.
 
