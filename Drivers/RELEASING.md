@@ -167,7 +167,7 @@ To see whether Driver Hub could build and deploy a driver directory, run this fr
 python3 tools/validate-driver.py directory Drivers/<Vendor>/<Driver>
 ```
 
-The [Drivers workflow](../.github/workflows/drivers.yml) runs the same check on every pull request and reports the result as annotations and a job summary. It never fails the pull request. See [tools/README.md](../tools/README.md) for the other checks, including a check of a release's assets.
+The [CI workflow](../.github/workflows/ci.yml) reports compatibility for affected drivers as annotations and a job summary. Changes to shared schemas or tools trigger the report for every driver. Compatibility findings never fail the pull request. See [tools/README.md](../tools/README.md) for the other checks, including a check of a release's assets.
 
 ### Listing and versions
 
