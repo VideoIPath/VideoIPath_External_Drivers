@@ -4,7 +4,7 @@
   validate-driver.py directory [--all] [--report] <dir>...  can Driver Hub build and deploy this driver?
   validate-driver.py config <driver-config.json>...        declaration: schema and cross-field rules
   validate-driver.py release <dir> [--tag T]                driver-release.json, every asset and the OCI archive
-  validate-driver.py fixtures                               run Drivers/schemas/tests/*.cases.json
+  validate-driver.py fixtures                               run schemas/tests/*.cases.json
 
 driver-config.json may use schemaVersion 1 or 2; each is
 validated against its own schema.
@@ -33,7 +33,7 @@ def driver_directories():
     found = set()
     for name in files:
         parts = name.split("/")
-        if parts[0] == "Drivers" and len(parts) >= 4 and parts[1] != "schemas" and parts[-1] != ".keep":
+        if parts[0] == "Drivers" and len(parts) >= 4 and parts[-1] != ".keep":
             found.add("/".join(parts[:3]))
         if parts[0] == "examples" and len(parts) == 3 and parts[2] == "driver-config.json":
             found.add("/".join(parts[:2]))

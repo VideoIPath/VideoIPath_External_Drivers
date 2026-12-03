@@ -76,7 +76,7 @@ class DeclaredValues(unittest.TestCase):
 
 
 class ValueRules(unittest.TestCase):
-    """Spot checks beyond the shared fixtures in Drivers/schemas/tests."""
+    """Spot checks beyond the shared fixtures in schemas/tests."""
 
     def test_secrets_are_not_checked(self):
         item = {"name": "t", "type": "string", "required": True, "secret": True, "minLength": 5, "env": "T"}

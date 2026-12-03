@@ -1,6 +1,6 @@
 """Driver Hub contract checks shared by validate-driver.py and the release packagers.
 
-The JSON Schemas in Drivers/schemas hold every structural rule. This module adds the
+The JSON Schemas in schemas/ hold every structural rule. This module adds the
 rules JSON Schema cannot express, and verifies release assets and OCI archives.
 Drivers/RELEASING.md#driver-hub-compatibility describes the contract in prose.
 """
@@ -16,7 +16,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMAS = ROOT / "Drivers" / "schemas"
+SCHEMAS = ROOT / "schemas"
 
 SEMVER = (
     r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
@@ -212,7 +212,7 @@ def config_errors(document):
 
 # Value rules. Driver Hub must apply the same rules to every effective value (operator
 # entry, site profile or default) before it deploys or reserves a token. The reason codes
-# below are shared with Driver Hub through Drivers/schemas/tests/driver-config-values.cases.json.
+# below are shared with Driver Hub through schemas/tests/driver-config-values.cases.json.
 
 _URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?", re.DOTALL)
 _HOST_PORT = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._~-]+)(?::([0-9]{1,5}))?")
