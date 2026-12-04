@@ -174,7 +174,11 @@ async fn fixture() -> (tempfile::TempDir, Command, TcpListener, TlsAcceptor) {
 }
 
 async fn accept(listener: &TcpListener, tls: &TlsAcceptor) -> Socket {
-    bounded("authenticated TLS upgrade", async {
+    accept_within(listener, tls, Duration::from_secs(5)).await
+}
+
+async fn accept_within(listener: &TcpListener, tls: &TlsAcceptor, budget: Duration) -> Socket {
+    timeout(budget, async {
         let (tcp, _) = listener.accept().await.unwrap();
         tcp.set_nodelay(true).unwrap();
         let stream = tls
@@ -199,6 +203,7 @@ async fn accept(listener: &TcpListener, tls: &TlsAcceptor) -> Socket {
         .unwrap_or_else(|_| panic!("WebSocket upgrade failed"))
     })
     .await
+    .expect("authenticated TLS upgrade before deadline")
 }
 
 // Callers bound the whole exchange/event pair, not each successive received frame.
@@ -236,11 +241,15 @@ fn changed(values: Value) -> Value {
 }
 
 async fn wait_probe(address: std::net::SocketAddr, expected: u16) {
+    wait_path(address, "/control", expected).await;
+}
+
+async fn wait_path(address: std::net::SocketAddr, path: &str, expected: u16) {
     bounded("control health transition", async {
         loop {
             if let Ok(mut socket) = TcpStream::connect(address).await {
                 socket
-                    .write_all(b"GET /control HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                    .write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes())
                     .await
                     .unwrap();
                 let mut reply = String::new();
@@ -257,6 +266,118 @@ async fn wait_probe(address: std::net::SocketAddr, expected: u16) {
         }
     })
     .await;
+}
+
+// Each replica gets its own Task API socket. Closing one proxy models loss of
+// Nomad connectivity without interrupting that replica's VideoIPath network.
+async fn task_api(directory: &std::path::Path, port: u16) -> tokio::task::JoinHandle<()> {
+    let listener = tokio::net::UnixListener::bind(directory.join("api.sock")).unwrap();
+    tokio::spawn(async move {
+        let mut clients = tokio::task::JoinSet::new();
+        loop {
+            tokio::select! {
+                Some(_) = clients.join_next() => {}
+                accepted = listener.accept() => {
+                    let (mut socket, _) = accepted.unwrap();
+                    clients.spawn(async move {
+                        if let Ok(mut upstream) = TcpStream::connect(("127.0.0.1", port)).await {
+                            let _ = tokio::io::copy_bidirectional(&mut socket, &mut upstream).await;
+                        }
+                    });
+                }
+            }
+        }
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a local nomad binary; starts a disposable server on loopback"]
+async fn standby_handoff_and_partition_without_hub() {
+    let (dir, mut command, backend, tls) = fixture().await;
+    let mut listeners = vec![];
+    let mut ports = vec![];
+    for _ in 0..5 {
+        let socket = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        ports.push(socket.local_addr().unwrap());
+        listeners.push(socket);
+    }
+    let config = dir.path().join("agent.json");
+    std::fs::write(&config, json!({
+        "name":"standby-test", "bind_addr":"127.0.0.1", "disable_update_check":true,
+        "ports":{"http":ports[0].port(),"rpc":ports[1].port(),"serf":ports[2].port()},
+        "advertise":{"http":ports[0].to_string(),"rpc":ports[1].to_string(),"serf":ports[2].to_string()},
+        "server":{"enabled":true,"bootstrap_expect":1}, "data_dir":dir.path().join("nomad")
+    }).to_string()).unwrap();
+    drop(listeners);
+    let _agent = Process::spawn(
+        Command::new("nomad")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .arg("agent")
+            .arg("-config")
+            .arg(config),
+        dir.path(),
+    );
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    std::fs::create_dir(&a).unwrap();
+    std::fs::create_dir(&b).unwrap();
+    let _proxy_a = task_api(&a, ports[0].port()).await;
+    let proxy_b = task_api(&b, ports[0].port()).await;
+    command
+        .env("DRIVER_REPLICAS", "2")
+        .env("NOMAD_NAMESPACE", "default")
+        .env("NOMAD_TOKEN", "local-test-identity");
+    // Separate command builders use the exact same device UUID and TLS target.
+    let mut other = Command::new(BIN);
+    other.args(command.get_args()).env_clear();
+    for (key, value) in command.get_envs() {
+        other.env(key, value.unwrap());
+    }
+    for (cmd, home, port) in [(&mut command, &a, ports[3]), (&mut other, &b, ports[4])] {
+        cmd.env("DRIVER_LOCK_DIRECTORY", home)
+            .env("DRIVER_STATE_DIRECTORY", home)
+            .env("NOMAD_SECRETS_DIR", home)
+            .args(["--control-port", &port.port().to_string()]);
+    }
+    let mut first = Process::spawn(&mut command, dir.path());
+    // Allow the new Raft server to elect a leader and install its encryption key.
+    let mut ws = accept_within(&backend, &tls, Duration::from_secs(25)).await;
+    let mut second = Process::spawn(&mut other, dir.path());
+    wait_path(ports[4], "/standby", 200).await;
+    wait_probe(ports[4], 503).await;
+    assert!(
+        timeout(Duration::from_millis(150), backend.accept())
+            .await
+            .is_err()
+    );
+    exchange(&mut ws, 1, "get_structure", json!({})).await;
+    first.terminate().await;
+    let mut ws = accept(&backend, &tls).await;
+    wait_probe(ports[4], 200).await;
+    let mut returned = Process::spawn(&mut command, dir.path());
+    wait_path(ports[3], "/standby", 200).await;
+    // Exercise at least one renewal before isolating the owner.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    exchange(&mut ws, 2, "get_structure", json!({})).await;
+    proxy_b.abort();
+    let _ = proxy_b.await;
+    bounded("isolated owner closes its session", async {
+        loop {
+            tokio::select! { biased;
+                _ = backend.accept() => panic!("a successor connected before the owner disconnected"),
+                frame = ws.next() => match frame {
+                    Some(Ok(frame)) if !frame.is_close() => continue,
+                    _ => break,
+                }
+            }
+        }
+    }).await;
+    wait_probe(ports[4], 503).await;
+    let mut ws = accept_within(&backend, &tls, Duration::from_secs(35)).await;
+    exchange(&mut ws, 3, "get_structure", json!({})).await;
+    returned.terminate().await;
+    second.terminate().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

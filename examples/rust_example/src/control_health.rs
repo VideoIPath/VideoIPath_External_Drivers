@@ -41,8 +41,9 @@ async fn respond(mut socket: TcpStream, readiness: &impl Fn() -> (bool, bool)) -
         match request.parse(&buffer[..used]) {
             Ok(httparse::Status::Complete(_)) => {
                 break match (request.method, request.path) {
-                    (Some("GET"), Some("/control")) if readiness() == (true, true) => "200 OK",
-                    (Some("GET"), Some("/control")) => "503 Service Unavailable",
+                    (Some("GET"), Some("/control")) if readiness().0 => "200 OK",
+                    (Some("GET"), Some("/standby")) if readiness().1 => "200 OK",
+                    (Some("GET"), Some("/control" | "/standby")) => "503 Service Unavailable",
                     _ => "404 Not Found",
                 };
             }
@@ -61,7 +62,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn unhealthy_device_fails_even_with_an_authenticated_session() {
+    async fn standby_is_not_an_active_control_session() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap())
             .await

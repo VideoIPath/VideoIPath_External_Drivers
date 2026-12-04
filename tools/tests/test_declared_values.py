@@ -83,10 +83,10 @@ class ValueRules(unittest.TestCase):
         self.assertEqual(contract.value_errors(item, ""), [])
 
     def test_unsupported_versions_fail_clearly(self):
-        for version in (0, 3, "2", True, 2.0, None):
+        for version in (0, 4, "2", True, 2.0, None):
             with self.subTest(version=version):
                 self.assertEqual(contract.config_errors({"schemaVersion": version, "inputs": []}),
-                                 [("/schemaVersion", "unsupported schemaVersion; this validator reads 1 and 2")])
+                                 [("/schemaVersion", "unsupported schemaVersion; this validator reads 1, 2, 3")])
 
 
 if __name__ == "__main__":

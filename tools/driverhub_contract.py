@@ -44,8 +44,8 @@ ROLE_ENV = {"url": "VIDEOIPATH_URL", "token": "VIDEOIPATH_TOKEN"}
 # Declaration versions this repository validates, and those current Driver Hub releases
 # read. Older Driver Hub releases read only version 1
 # (Drivers/RELEASING.md#declaration-schemaversion-2).
-CONFIG_VERSIONS = (1, 2)
-HUB_READS = (1, 2)
+CONFIG_VERSIONS = (1, 2, 3)
+HUB_READS = (1, 2, 3)
 
 
 class ContractError(Exception):
@@ -120,7 +120,7 @@ def config_errors(document):
     the declaration's own schemaVersion; an unknown version is reported as such."""
     version = config_version(document)
     if version is None and isinstance(document, dict) and "schemaVersion" in document:
-        supported = " and ".join(str(v) for v in CONFIG_VERSIONS)
+        supported = ", ".join(str(v) for v in CONFIG_VERSIONS)
         return [("/schemaVersion", f"unsupported schemaVersion; this validator reads {supported}")]
     errors = schema_errors("driver-config", document, version or 1)
     if errors:
@@ -129,6 +129,18 @@ def config_errors(document):
     if "deviceHealth" in document and document["deviceHealth"] == document.get("controlHealth"):
         errors.append(("/deviceHealth", "deviceHealth and controlHealth must use distinct endpoints"))
     inputs = document["inputs"]
+    if "standby" in document:
+        replicas = next((f for f in inputs if f["name"] == "replicas"), {})
+        required = dict(env="DRIVER_REPLICAS", type="integer", required=False,
+                        default=1, minimum=1, maximum=3)
+        if not all(replicas.get(k) == v for k, v in required.items()):
+            errors.append(("/inputs", "standby requires the standard replicas input"))
+        if "controlHealth" not in document:
+            errors.append(("/controlHealth", "standby requires an active-only control check"))
+        else:
+            endpoint = dict(port=document["controlHealth"]["port"], path="/standby")
+            if endpoint in (document["controlHealth"], document.get("deviceHealth")):
+                errors.append(("/standby", "the standby check needs a distinct endpoint"))
     by_name = {}
     bindings = {}
     for index, item in enumerate(inputs):

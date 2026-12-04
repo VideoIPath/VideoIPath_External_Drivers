@@ -1,7 +1,9 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
+  "standby": "nomad-lock-v1",
   "controlHealth": {"port": 8080, "path": "/control"},
   "inputs": [
+    {"name":"replicas","env":"DRIVER_REPLICAS","type":"integer","required":false,"default":1,"minimum":1,"maximum":3,"description":"1 runs a single driver. 2 or 3 enables cooperative standby on distinct Nomad clients with a device-scoped lock policy."},
     {"name": "videoipathUrl", "type": "string", "required": true, "minLength": 1, "env": "VIDEOIPATH_URL", "description": "Complete wss:// endpoint ending in /x-driver/v1 without credentials, query or fragment. The driver adds node_id itself.",
      "url": {"schemes": ["wss"], "path": "/x-driver/v1", "allowCredentials": false, "allowQuery": false, "allowFragment": false}},
     {"name": "videoipathToken", "type": "string", "required": true, "secret": true, "minLength": 1, "env": "VIDEOIPATH_TOKEN", "description": "Reference to the deployment's bearer credential. Supply its value literally at runtime."},
