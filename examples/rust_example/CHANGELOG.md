@@ -1,6 +1,10 @@
 # Changelog
 
-## [0.8.0] — Unreleased
+## Unreleased
+
+- Keep the current standby owner through short Nomad transport interruptions when a conditional renewal can still be confirmed within its existing permit. A conflicting revision or expired deadline still ends the session.
+
+## [0.8.0] — 2026-12-04
 
 - Uses `nomad-cas-v2` for fast cooperative crash and partition handoff with two or three replicas, reusing the device's existing Nomad variable write grant. Single-replica deployments still run without election.
 - Requires Driver Hub support for `nomad-cas-v2`. Stop and verify exit of all replicas before migrating from, or rolling back to, 0.7.0. Never mix the two election protocols.

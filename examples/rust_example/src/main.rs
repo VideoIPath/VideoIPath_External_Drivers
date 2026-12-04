@@ -397,6 +397,9 @@ async fn supervise(
             }
             _ => tracing::warn!("VideoIPath connection unavailable"),
         }
+        if stop.is_cancelled() || !permit.valid() {
+            return Ok(());
+        }
         let delay = session::backoff(
             attempt,
             config.reconnect_min,
