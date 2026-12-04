@@ -392,6 +392,7 @@ async fn standby_handoff_and_partition_without_hub() {
     })
     .await
     .expect("usable successor within five seconds of partition");
+    eprintln!("partition to successful get_structure: {:?}", partition.elapsed());
 
     // Reconnect the isolated replica and add a second contender. Kill the
     // communicating owner without running its shutdown path.
@@ -401,6 +402,7 @@ async fn standby_handoff_and_partition_without_hub() {
     wait_path(ports[4], "/standby", 200).await;
     wait_path(ports[5], "/standby", 200).await;
     exchange(&mut ws, 4, "get_structure", json!({})).await;
+    let crash = tokio::time::Instant::now();
     bounded("usable successor within five seconds of SIGKILL", async {
         returned.child.kill().unwrap();
         returned.child.wait().unwrap();
@@ -409,6 +411,7 @@ async fn standby_handoff_and_partition_without_hub() {
         ws = successor;
     })
     .await;
+    eprintln!("SIGKILL to successful get_structure: {:?}", crash.elapsed());
     assert!(
         timeout(Duration::from_secs(3), backend.accept())
             .await

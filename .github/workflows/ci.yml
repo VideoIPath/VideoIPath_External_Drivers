@@ -119,7 +119,7 @@ jobs:
           echo '01d175b8467c2d694ab65755da4bb4d6d771bf8e38d411bf80e17a03f9b83419  nomad_2.0.0_linux_amd64.zip' | sha256sum -c -
           unzip -q nomad_2.0.0_linux_amd64.zip nomad
           cd "$GITHUB_WORKSPACE/examples/rust_example"
-          PATH="$RUNNER_TEMP:$PATH" cargo test --locked --test native_demo standby_handoff_and_partition_without_hub -- --ignored --exact
+          PATH="$RUNNER_TEMP:$PATH" cargo test --locked --test native_demo standby_handoff_and_partition_without_hub -- --ignored --exact --show-output
       - run: cargo test --locked --features device-lab --all-targets
       - run: cargo clippy --locked --all-features --all-targets -- -D warnings
       - name: Explicit local soak (manual workflow only)

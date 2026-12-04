@@ -151,7 +151,7 @@ impl Election {
                         let sent = Instant::now();
                         let reply = self.heartbeat(index).await;
                         let Ok(Cas::Written(next)) = reply else {
-                            tracing::warn!("heartbeat renewal unconfirmed; relinquishing ownership");
+                            tracing::warn!("unconfirmed heartbeat; relinquishing ownership");
                             break;
                         };
                         let mut until = deadline.write().expect("permit lock");
