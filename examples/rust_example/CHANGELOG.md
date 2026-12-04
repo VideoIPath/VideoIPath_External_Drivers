@@ -1,6 +1,11 @@
 # Changelog
 
-## [0.8.0] — Unreleased
+## [0.8.1] — 2026-12-04
+
+- Keep the current standby owner through short Nomad transport interruptions when a conditional renewal can still be confirmed within its existing permit. A conflicting revision or expired deadline still ends the session.
+- The crash-recovery test restarts the former owner and checks that the successor's original session still answers. Version 0.8.1 uses the same `nomad-cas-v2` protocol, device UUID and Nomad ACL as 0.8.0; no configuration migration is needed to upgrade or roll back between them.
+
+## [0.8.0] — 2026-12-04
 
 - Uses `nomad-cas-v2` for fast cooperative crash and partition handoff with two or three replicas, reusing the device's existing Nomad variable write grant. Single-replica deployments still run without election.
 - Requires Driver Hub support for `nomad-cas-v2`. Stop and verify exit of all replicas before migrating from, or rolling back to, 0.7.0. Never mix the two election protocols.

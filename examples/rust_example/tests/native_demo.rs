@@ -270,24 +270,61 @@ async fn wait_path(address: std::net::SocketAddr, path: &str, expected: u16) {
 
 // Each replica gets its own Task API socket. Closing one proxy models loss of
 // Nomad connectivity without interrupting that replica's VideoIPath network.
-async fn task_api(directory: &std::path::Path, port: u16) -> tokio::task::JoinHandle<()> {
+enum RequestFault {
+    DisconnectBeforeForwarding,
+    Delay(Duration),
+}
+
+type NextFault = Arc<std::sync::Mutex<Option<RequestFault>>>;
+
+async fn task_api(
+    directory: &std::path::Path,
+    port: u16,
+) -> (tokio::task::JoinHandle<()>, NextFault) {
     let listener = tokio::net::UnixListener::bind(directory.join("api.sock")).unwrap();
-    tokio::spawn(async move {
+    let fault = NextFault::default();
+    let next = fault.clone();
+    let task = tokio::spawn(async move {
         let mut clients = tokio::task::JoinSet::new();
         loop {
             tokio::select! {
                 Some(_) = clients.join_next() => {}
                 accepted = listener.accept() => {
-                    let (mut socket, _) = accepted.unwrap();
+                    let (socket, _) = accepted.unwrap();
+                    let next = next.clone();
                     clients.spawn(async move {
-                        if let Ok(mut upstream) = TcpStream::connect(("127.0.0.1", port)).await {
-                            let _ = tokio::io::copy_bidirectional(&mut socket, &mut upstream).await;
+                        let Ok(upstream) = TcpStream::connect(("127.0.0.1", port)).await else {
+                            return;
+                        };
+                        let (mut requests, mut replies) = socket.into_split();
+                        let (mut from_nomad, mut to_nomad) = upstream.into_split();
+                        let forward = async {
+                            let mut buf = [0; 8192];
+                            while let Ok(n) = requests.read(&mut buf).await {
+                                if n == 0 {
+                                    break;
+                                }
+                                let fault = next.lock().unwrap().take();
+                                match fault {
+                                    Some(RequestFault::DisconnectBeforeForwarding) => break,
+                                    Some(RequestFault::Delay(delay)) => tokio::time::sleep(delay).await,
+                                    None => {}
+                                }
+                                if to_nomad.write_all(&buf[..n]).await.is_err() {
+                                    break;
+                                }
+                            }
+                        };
+                        tokio::select! {
+                            _ = forward => {}
+                            _ = tokio::io::copy(&mut from_nomad, &mut replies) => {}
                         }
                     });
                 }
             }
         }
-    })
+    });
+    (task, fault)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -324,8 +361,8 @@ async fn standby_handoff_and_partition_without_hub() {
     std::fs::create_dir(&a).unwrap();
     std::fs::create_dir(&b).unwrap();
     std::fs::create_dir(&c).unwrap();
-    let _proxy_a = task_api(&a, ports[0].port()).await;
-    let proxy_b = task_api(&b, ports[0].port()).await;
+    let (_proxy_a, fault_a) = task_api(&a, ports[0].port()).await;
+    let (proxy_b, _) = task_api(&b, ports[0].port()).await;
     let _proxy_c = task_api(&c, ports[0].port()).await;
     command
         .env("DRIVER_REPLICAS", "3")
@@ -362,6 +399,22 @@ async fn standby_handoff_and_partition_without_hub() {
             .is_err()
     );
     exchange(&mut ws, 1, "get_structure", json!({})).await;
+    // Verify the original session after its original permit would have expired.
+    for fault in [
+        RequestFault::DisconnectBeforeForwarding,
+        RequestFault::Delay(Duration::from_millis(825)),
+    ] {
+        *fault_a.lock().unwrap() = Some(fault);
+        bounded("renewal fault reached proxy", async {
+            while fault_a.lock().unwrap().is_some() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        let structure = exchange(&mut ws, 7, "get_structure", json!({})).await;
+        validate_structure(&structure).unwrap();
+    }
     first.terminate().await;
     let mut ws = accept(&backend, &tls).await;
     wait_probe(ports[4], 200).await;
@@ -415,13 +468,20 @@ async fn standby_handoff_and_partition_without_hub() {
     })
     .await;
     eprintln!("SIGKILL to successful get_structure: {:?}", crash.elapsed());
+    // Rebooted former owner: same device identity and local directories. Its
+    // previous revision grants no priority over the surviving active generation.
+    let _restarted = Process::spawn(&mut command, dir.path());
+    wait_path(ports[3], "/standby", 200).await;
+    wait_probe(ports[3], 503).await;
     assert!(
         timeout(Duration::from_secs(3), backend.accept())
             .await
             .is_err(),
-        "a competing standby opened a second session"
+        "a standby opened a second session after the former owner returned"
     );
-    exchange(&mut ws, 6, "get_structure", json!({})).await;
+    let structure = exchange(&mut ws, 6, "get_structure", json!({})).await;
+    validate_structure(&structure).unwrap();
+    wait_path(ports[3], "/standby", 200).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
