@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 3,
-  "inputs": [
-    {"name": "videoipathUrl", "type": "string", "required": true, "env": "VIDEOIPATH_URL", "url": {"schemes": ["wss", "ws"], "path": "/x-driver/v1", "allowCredentials": false, "allowQuery": false, "allowFragment": false}},
-    {"name": "token", "type": "string", "required": true, "secret": true, "env": "VIDEOIPATH_TOKEN"},
-    {"name": "nodeId", "type": "string", "required": true, "env": "VIDEOIPATH_NODE_ID"},
-    {"name": "caBundle", "type": "string", "required": false, "env": "VIDEOIPATH_CA_BUNDLE", "description": "Optional path inside the container to the public CA bundle for a private VideoIPath site."}
-  ]
-}

@@ -2,7 +2,7 @@
 
 A release lets Driver Hub discover one driver's updates and lets an operator install the same image at a disconnected site. Publishing is optional. The usual [driver contribution requirements](../CONTRIBUTING.md#driver-expectations) still apply. A release is not Nevion certification. It requires no change to the VideoIPath External Driver API. What Driver Hub requires of the driver itself, such as its image, inputs, runtime behaviour and health endpoint, is in [Driver Hub compatibility](#driver-hub-compatibility), which ends with a checklist.
 
-**Writing your first driver?** Start with the [single-instance quickstart](../examples/Python/README.md#start-a-driver-hub-driver). Use `driver-config.json` v3, omit `standby`, declare the inputs your image reads, and run `python3 tools/validate-driver.py directory Drivers/<Vendor>/<Driver>`. You don't need to choose an election protocol. Come back here when you're ready to package a tested driver.
+**Adding Driver Hub support to your driver?** Use your own language and implementation. Put a `Dockerfile` and a v3 `driver-config.json` in `Drivers/<Vendor>/<Driver>/`. Follow the [input bindings example](#input-bindings), declaring only inputs your image reads. Omit `standby` for a single instance and run `python3 tools/validate-driver.py directory Drivers/<Vendor>/<Driver>` from the repo root. No starter project is required.
 
 ## What to publish
 

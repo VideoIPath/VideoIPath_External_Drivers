@@ -1,8 +1,0 @@
-services:
-  driver:
-    build: .
-    environment:
-      VIDEOIPATH_URL: ${VIDEOIPATH_URL:?Set the VideoIPath endpoint}
-      VIDEOIPATH_TOKEN: ${VIDEOIPATH_TOKEN:?Supply a site credential}
-      VIDEOIPATH_NODE_ID: ${VIDEOIPATH_NODE_ID:?Set a stable device UUID}
-      VIDEOIPATH_CA_BUNDLE: ${VIDEOIPATH_CA_BUNDLE:-}

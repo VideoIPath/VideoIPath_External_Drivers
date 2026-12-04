@@ -22,7 +22,7 @@ then add only the capabilities your device needs. A small in-memory demonstratio
 device lets you run the lessons without equipment, a second service or a VideoIPath
 connection. Replace its operations with your vendor API when building your driver.
 
-To write a Driver Hub driver, start with the [single-instance starter](examples/Python/). Use config v3 and leave standby out unless the driver implements safe failover. For redundancy, follow the [CAS standby contract](Drivers/RELEASING.md#optional-nomad-standby) and [Rust handoff test](examples/rust_example/README.md#try-activepassive-standby); the operator selects one, two or three replicas of the same release.
+For Driver Hub, describe the inputs your driver reads in a [v3 declaration](Drivers/RELEASING.md#input-bindings). Leave standby out for a single instance. If the driver implements [CAS standby](Drivers/RELEASING.md#optional-nomad-standby), the operator selects one, two or three replicas of the same release.
 
 | Your next step | Start here |
 | --- | --- |
