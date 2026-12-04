@@ -392,7 +392,10 @@ async fn standby_handoff_and_partition_without_hub() {
     })
     .await
     .expect("usable successor within five seconds of partition");
-    eprintln!("partition to successful get_structure: {:?}", partition.elapsed());
+    eprintln!(
+        "partition to successful get_structure: {:?}",
+        partition.elapsed()
+    );
 
     // Reconnect the isolated replica and add a second contender. Kill the
     // communicating owner without running its shutdown path.
