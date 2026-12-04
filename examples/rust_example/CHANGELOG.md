@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.0] — 2026-12-04
+
+- Adds optional Nomad active/passive standby (two or three replicas). One replica remains the default. Driver Hub v0.2.3 or later is required for the v3 declaration. The `VERSION` file identifies the software version separately from Hub's unique local build ID.
+- To roll back to 0.6.2, stop all replicas and confirm exit, restore the previous image and settings without the `replicas` input, and use the same device UUID. Demo state is not replicated.
+
 ## [0.6.2] — 2026-11-30
 
 - The release manifest declares `rust` as the driver's implementation language. No settings migration is needed.

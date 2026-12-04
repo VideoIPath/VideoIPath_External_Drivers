@@ -7,6 +7,7 @@ pub const DEFAULT_DEVICE_LABEL: &str = "External Driver API Example";
 
 /// Public environment names are also exercised by the deployment contract tests.
 pub const OPTIONS: &[(&str, &str)] = &[
+    ("DRIVER_REPLICAS", "1"),
     ("DRIVER_DEVICE_LABEL", DEFAULT_DEVICE_LABEL),
     ("DRIVER_CONFIGURATION_ORDER", "senders_first"),
     ("VIDEOIPATH_URL", ""),
@@ -32,6 +33,7 @@ pub struct ConfigError(pub &'static str);
 
 /// Deliberately no `Debug`: deriving it would disclose the bearer credential.
 pub struct Config {
+    pub replicas: u64,
     pub device_label: String,
     pub configuration_order: String,
     pub url: Option<Url>,
@@ -150,6 +152,7 @@ impl Config {
             return Err(ConfigError("DRIVER_CONFIGURATION_ORDER"));
         }
         let config = Self {
+            replicas: number("DRIVER_REPLICAS", 1, 3)?,
             device_label,
             configuration_order,
             url,

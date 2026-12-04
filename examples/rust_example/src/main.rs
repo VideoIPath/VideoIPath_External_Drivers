@@ -1,6 +1,7 @@
 //! Connect the API lessons to VideoIPath. Replace DemoDevice with your vendor adapter.
 //! No simulated-device service or second protocol is part of this executable.
 mod control_health;
+use rust_example::standby;
 
 use rust_example::{
     application, config::Config, demo::DemoDevice, diagnostics, identity::NodeLock, protocol,
@@ -108,6 +109,7 @@ async fn main() -> ExitCode {
 }
 
 struct Readiness {
+    standby_checked: std::sync::Mutex<Option<Instant>>,
     device: Arc<DemoDevice>,
     session: AtomicBool,
     stop: CancellationToken,
@@ -115,6 +117,15 @@ struct Readiness {
 }
 
 impl Readiness {
+    fn standby_ready(&self) -> bool {
+        !self.stop.is_cancelled()
+            && self.device.healthy()
+            && self
+                .standby_checked
+                .lock()
+                .expect("standby readiness")
+                .is_some_and(|checked| checked.elapsed() < Duration::from_secs(3))
+    }
     fn snapshot(&self) -> (bool, bool) {
         if self.stop.is_cancelled() {
             return (false, false);
@@ -156,10 +167,11 @@ async fn run(control_port: Option<NonZeroU16>) -> Result<(), &'static str> {
     let connector = tls::connector(&config).map_err(|_| "invalid TLS configuration")?;
     std::fs::create_dir_all(&config.state_directory).map_err(|_| "state directory unavailable")?;
 
-    // Adaptation point: construct/authenticate your vendor adapter here. Demo
-    // state lives across WebSocket reconnects, but deliberately resets on restart.
+    // Only prepare passive-safe state here. A vendor's exclusive session and
+    // authoritative readback belong inside the active callback below.
     let device = Arc::new(DemoDevice::new(registry.clone()));
     let readiness = Arc::new(Readiness {
+        standby_checked: Default::default(),
         device,
         session: AtomicBool::new(false),
         stop: CancellationToken::new(),
@@ -179,11 +191,48 @@ async fn run(control_port: Option<NonZeroU16>) -> Result<(), &'static str> {
         let Some(listener) = listener else {
             return std::future::pending().await;
         };
-        control_health::serve(listener, move || probe.snapshot()).await
+        control_health::serve(listener, move || {
+            (probe.snapshot() == (true, true), probe.standby_ready())
+        })
+        .await
+    };
+    let election = if config.replicas > 1 {
+        Some(standby::Election::environment(
+            config.node_id.expect("validated identity"),
+        )?)
+    } else {
+        None
+    };
+    let run = async {
+        let active = |stop, permit| {
+            supervise(
+                config.clone(),
+                registry.clone(),
+                connector.clone(),
+                readiness.clone(),
+                stop,
+                permit,
+            )
+        };
+        match election {
+            Some(election) => {
+                election
+                    .run(
+                        readiness.stop.clone(),
+                        |ready| {
+                            *readiness.standby_checked.lock().expect("standby readiness") =
+                                ready.then(Instant::now);
+                        },
+                        active,
+                    )
+                    .await
+            }
+            None => active(readiness.stop.clone(), standby::Permit::standalone()).await,
+        }
     };
     let result = tokio::select! {
         result = supervised(
-            supervise(config.clone(), registry, connector, readiness.clone()),
+            run,
             config.clone(),
             readiness.clone(),
         ) => result,
@@ -226,10 +275,20 @@ where
         .map_err(|_| "shutdown deadline exceeded")?
 }
 
-fn handler(device: Arc<DemoDevice>, registry: Arc<Registry>) -> session::Handler {
+fn handler(
+    device: Arc<DemoDevice>,
+    registry: Arc<Registry>,
+    permit: standby::Permit,
+) -> session::Handler {
     Arc::new(move |value| {
-        let (device, registry) = (device.clone(), registry.clone());
+        let (device, registry, permit) = (device.clone(), registry.clone(), permit.clone());
         Box::pin(async move {
+            if !permit.valid() {
+                return session::Completion {
+                    response: serde_json::json!({"message_id":value["message_id"],"message_type":"error","data":"ownership unavailable"}),
+                    changes: vec![],
+                };
+            }
             match serde_json::from_value::<protocol::Request>(value.clone()) {
                 Ok(request) => {
                     let done = application::handle(device.as_ref(), &registry, request).await;
@@ -252,12 +311,13 @@ async fn supervise(
     registry: Arc<Registry>,
     connector: Arc<rustls::ClientConfig>,
     readiness: Arc<Readiness>,
+    stop: CancellationToken,
+    permit: standby::Permit,
 ) -> Result<(), &'static str> {
-    let stop = &readiness.stop;
     let device = &readiness.device;
     let mut attempt = 0u32;
     loop {
-        if stop.is_cancelled() {
+        if stop.is_cancelled() || !permit.valid() {
             return Ok(());
         }
         if !device.healthy() {
@@ -275,11 +335,15 @@ async fn supervise(
         };
         match opened {
             Ok(Ok((socket, _))) => {
+                if !permit.valid() || stop.is_cancelled() {
+                    return Ok(());
+                }
                 readiness.set_session(true);
                 tracing::info!("VideoIPath session established (in-memory demonstration device)");
                 let generation = stop.child_token();
                 let (send, receive) = mpsc::channel(config.outbound_limit);
                 let (event_device, event_stop) = (device.clone(), generation.clone());
+                let event_permit = permit.clone();
                 // Teaching input only. A real adapter supplies vendor events instead.
                 // The read-only signal cannot be set by a request; no writable-value
                 // echo reconciliation or invented vendor revision protocol is needed.
@@ -292,7 +356,8 @@ async fn supervise(
                     loop {
                         tokio::select! {
                             _=event_stop.cancelled()=>break,
-                            _=tick.tick()=> {
+                             _=tick.tick()=> {
+                                if !event_permit.valid() { break; }
                                 let Ok(changes) = event_device.tick() else { break };
                                 for change in changes {
                                     if send.try_send(protocol::event_frame(&change)).is_err() { return; }
@@ -302,12 +367,13 @@ async fn supervise(
                     }
                 });
                 let healthy = device.clone();
+                let health_permit = permit.clone();
                 let session_status = readiness.clone();
                 let reason = session::run_independent_observed(
                     socket,
-                    handler(device.clone(), registry.clone()),
+                    handler(device.clone(), registry.clone(), permit.clone()),
                     receive,
-                    Arc::new(move || healthy.healthy()),
+                    Arc::new(move || healthy.healthy() && health_permit.valid()),
                     session::Limits {
                         requests: config.request_limit,
                         outbound: config.outbound_limit,

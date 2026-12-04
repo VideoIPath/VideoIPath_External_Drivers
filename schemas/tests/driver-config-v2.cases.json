@@ -17,7 +17,7 @@
     {"rule": "schemaVersion", "valid": true, "note": "base document"},
     {"rule": "schemaVersion", "valid": true, "note": "v1 declarations stay valid", "patch": {"schemaVersion": 1, "inputs": [{"name": "host", "type": "string", "required": true, "env": "HOST"}]}},
     {"rule": "schemaVersion", "valid": false, "at": "/inputs/0", "note": "v1 refuses url and enum", "patch": {"schemaVersion": 1}},
-    {"rule": "schemaVersion", "valid": false, "at": "/schemaVersion", "note": "unknown version", "patch": {"schemaVersion": 3}},
+    {"rule": "schemaVersion", "valid": false, "at": "/schemaVersion", "note": "unknown version", "patch": {"schemaVersion": 4}},
     {"rule": "schemaVersion", "valid": false, "at": "/schemaVersion", "note": "a string is not a version", "patch": {"schemaVersion": "2"}},
 
     {"rule": "v1 rules apply", "valid": true, "patch": {"inputs": [{"name": "backendUrl", "type": "string", "required": true, "env": "BACKEND_URL", "url": {"schemes": ["wss"], "path": "/x-driver/v1", "allowCredentials": false, "allowQuery": false, "allowFragment": false}}, {"name": "logLevel", "type": "string", "required": false, "default": "info", "env": "LOG_LEVEL", "enum": ["trace", "debug", "info", "warn", "error"]}, {"name": "devicePort", "type": "integer", "required": false, "default": 443, "minimum": 1, "maximum": 65535, "env": "DEVICE_PORT"}]}},

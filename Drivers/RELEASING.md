@@ -47,7 +47,7 @@ Example `driver-release.json` (illustrative hashes):
 }
 ```
 
-File checksums are SHA-256 of the **downloaded bytes**, including compression. `image.digest` is the descriptor digest of the released manifest or index inside the layout, not the hash of the tarball, wrapper `index.json`, Docker image ID, or local tag. `platforms` lists runnable OCI `os/architecture[/variant]` combinations. Both JSON files use UTF-8. Validate the release record against release schema v1 and the input declaration against its declared config schema (v1 or v2). Bundle the schemas with the consumer for offline validation.
+File checksums are SHA-256 of the **downloaded bytes**, including compression. `image.digest` is the descriptor digest of the released manifest or index inside the layout, not the hash of the tarball, wrapper `index.json`, Docker image ID, or local tag. `platforms` lists runnable OCI `os/architecture[/variant]` combinations. Both JSON files use UTF-8. Validate the release record against release schema v1 and the input declaration against its declared config schema (v1, v2 or v3). Bundle the schemas with the consumer for offline validation.
 
 ### Primary implementation language (optional)
 
@@ -64,6 +64,31 @@ If you write the release record directly, set the field there. If your packager 
 When assembling the record, copy the field from that file at the **release commit**. A missing file or `{}` contributes no field. Python packagers can use `driverhub_contract.read_release_metadata(repo, commit, directory)` from `tools/`, as the [Rust example packager](../examples/rust_example/scripts/package-driverhub.py) does. This source file is not a fifth release asset.
 
 ## Declare what the image reads
+
+### Optional Nomad standby
+
+Use declaration **v3** with `"standby": "nomad-lock-v1"` only for a driver that implements the contract below. v1/v2 drivers and v3 drivers without the capability still run as single instances. Driver Hub v0.2.3 and later support v3. The protocol between the driver and VideoIPath is unchanged.
+
+Declare `controlHealth` and this ordinary deployment input (the name and bounds are part of the contract):
+
+```json
+{"name":"replicas","env":"DRIVER_REPLICAS","type":"integer","required":false,"minimum":1,"maximum":3,"default":1}
+```
+
+`1` selects single-instance mode. `2` or `3` selects one active and up to one or two standbys on distinct eligible clients. Nomad supplies the workload identity and Task API socket. All replicas of a device must use the same cluster, namespace and stable `node_id`, including through upgrades. Do not use separate clusters or namespaces to control the same device.
+
+| Driver state | Contract |
+| --- | --- |
+| Passive | Prepare local resources only; no VideoIPath session, device writes, or device login that would displace the owner. Contend for `driver-standby/<canonical lowercase node UUID>` in the job namespace via the [Nomad Variable Locks API](https://developer.hashicorp.com/nomad/api-docs/variables/locks). Never fall back to standalone if access fails. |
+| Active | Use a 10-second TTL and 10-second lock delay. Promote only on confirmed acquisition. Renew the same lock ID. Bound authority by a monotonic deadline measured from the **start** of the confirmed request, with margin before TTL. Establish the device session, read actual device state, then handle VideoIPath traffic. Never replay an unconfirmed write. |
+| Demoting | Revoke the local write permit, cancel and drain active operations and close the session. Release the matching lock only after an orderly drain. On uncertain renewal, stop active work and let the lease expire. A restarted replica starts passive. |
+| Observation | On the declared control port, `GET /standby` succeeds only for a prepared passive replica recently able to contend; `controlHealth` succeeds only for a communicating active owner. Both may fail during transition. Neither check elects the owner. |
+
+This is **cooperative** ownership. A lease cannot recall a command already sent or fence a suspended process at the physical device. A driver that needs strict single-writer safety must also use device-enforced ownership or an independently verified fence. Nomad quorum is a runtime dependency; Driver Hub is not.
+
+See the [Rust implementation and local failover test](../examples/rust_example/README.md#try-activepassive-standby).
+
+### Input bindings
 
 Keep `driver-config.json` next to the driver's `README.md`. Stable input names let an operator reuse settings across versions; the binding tells Driver Hub where this particular image reads each value. Declare all configurable driver inputs needed for the documented deployment, including the VideoIPath connection and stable device identity where supplied to the image. Packaging controls such as `DRIVER_IMAGE`, host paths, and the Compose project name are deployment settings, not inputs to the driver.
 

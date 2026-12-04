@@ -7,7 +7,7 @@
   validate-driver.py fixtures                               run schemas/tests/*.cases.json
   validate-driver.py values <driver>/tests/declared-values.json  validate one driver's value fixtures
 
-driver-config.json may use schemaVersion 1 or 2; each is
+driver-config.json may use schemaVersion 1, 2 or 3; each is
 validated against its own schema.
 
 Needs Python 3.11+ and jsonschema. Exits 1 and prints "<JSON Pointer>: <problem>" lines
@@ -65,10 +65,12 @@ def directory_findings(directory):
             version = contract.config_version(document)
             if not errors and version not in contract.HUB_READS:
                 problems.append(("driver-config.json", f"/schemaVersion: version {version} is valid here, but no Driver Hub "
-                                                       f"release reads it yet, so Driver Hub refuses the declaration ({V2_STATUS})"))
+                                                       "published release reads it yet; use a compatible local Hub build "
+                                                       "(Drivers/RELEASING.md#optional-nomad-standby)"))
             if not errors and version in contract.HUB_READS and version != 1:
                 notes.append(("driver-config.json", f"schemaVersion {version} needs a current Driver Hub; "
-                                                    f"older releases refuse it ({V2_STATUS})"))
+                                                     f"older releases refuse it "
+                                                     f"({V2_STATUS if version == 2 else 'Drivers/RELEASING.md#optional-nomad-standby'})"))
             if not errors and "controlHealth" not in document:
                 notes.append(("driver-config.json", "no controlHealth, so Driver Hub shows communication as not observable"))
     return relative, problems, notes

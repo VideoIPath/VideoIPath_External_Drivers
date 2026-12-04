@@ -15,7 +15,7 @@
     {"rule": "top-level keys", "valid": false, "at": "/", "note": "inputs is required", "patch": {"inputs": null}},
 
     {"rule": "schemaVersion", "valid": true, "patch": {"schemaVersion": 1}},
-    {"rule": "schemaVersion", "valid": false, "at": "/schemaVersion", "note": "unknown version", "patch": {"schemaVersion": 3}},
+    {"rule": "schemaVersion", "valid": false, "at": "/schemaVersion", "note": "unknown version", "patch": {"schemaVersion": 4}},
     {"rule": "schemaVersion", "valid": false, "at": "/schemaVersion", "note": "a boolean is not a version", "patch": {"schemaVersion": true}},
     {"rule": "schemaVersion", "valid": false, "at": "/", "note": "schemaVersion is required", "patch": {"schemaVersion": null}},
 

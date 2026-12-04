@@ -4,7 +4,7 @@
 
 ## Import and configure
 
-1. From 0.4.0, `driver-config.json` uses schemaVersion 2, which declares the accepted URL form and setting choices; a DriverHub release that cannot read it refuses the package. Transfer the release record, `driver-config.json`, the named `.oci.tar.gz` and `deployment.tar.gz`. DriverHub must verify their checksums, image digest and platform before installation. A local package is a customer build. Retain the verified files for recovery.
+1. Version 0.7.0 uses declaration schema v3 and requires Driver Hub v0.2.3 or later. Transfer the release record, `driver-config.json`, the named `.oci.tar.gz` and `deployment.tar.gz`. DriverHub must verify their checksums, image digest and platform before installation. A local package is a customer build. Retain the verified files for recovery.
 2. Import the verified OCI image into the local runtime. Without DriverHub, on a matching host with Skopeo, decompress the verified image archive to `image.tar` and run `skopeo copy oci-archive:image.tar docker-daemon:local/rust-example:<unique-tag>` using a unique local tag for this digest. Extract the verified deployment bundle into a new directory and run the remaining commands there.
 3. Set `DRIVER_IMAGE` to the verified local image reference and `COMPOSE_PROJECT_NAME` to the persistent name for this instance. DriverHub's site configuration or a manually prepared `.env` supplies these deployment settings. The bundled `.env.example` documents defaults and host controls.
 4. Supply the full `wss://<host>/x-driver/v1` endpoint, a stable non-placeholder node UUID, and a local credential reference for `videoipathToken`. The process reads the resolved secret in `VIDEOIPATH_TOKEN`; it does not read a token file. Keep actual values out of release files and logs. For manual Compose, copy `.env.example` to `.env` with mode `0600`; edit privately and single-quote literal values containing `$` or `#`. Exported environment variables take precedence over `.env`.
@@ -45,3 +45,7 @@ The supplied Compose file and native `driver` command do not enable the listener
 ## Recovery and rollback
 
 Back up the protected site settings, UUID, CA references and the previous four package files before upgrading. The named volume holds diagnostics; it does not persist the demo's controls or alarms. Record desired demo values and reapply after restart. To roll back, stop the current instance, restore the previous deployment files and image, validate the previous configuration, and start it as the sole owner. For a host move, fence the old instance first; there is no cross-host lock. See `RELEASE-NOTES.md` for version-specific migration limits.
+
+### Active/passive standby (schema v3)
+
+This example now requires a Hub build that understands v3. Leave `replicas` at 1 unless the installation is configured for Nomad lock access. With 2 or 3, Hub places replicas on distinct clients. Only the lock holder connects to VideoIPath; a passive replica serves `GET /standby` on the control port. The demo's in-memory settings are local to each replica. See the Hub operations guide for the per-device workload policy and the example README for the local handoff test.

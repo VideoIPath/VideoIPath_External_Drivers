@@ -31,6 +31,8 @@ python3 scripts/package-driverhub.py /path/to/new/rust-example-package
 
 The output contains `driver-release.json`, the [input declaration](driver-config.json), the OCI image archive and `deployment.tar.gz`. Transfer all four files. Import a local build as a **customer build**. The [offline operator instructions](deployment/DRIVERHUB.md) ship inside the bundle; no checkout or registry is needed to run it. A public release follows the [repository's release guide](../../Drivers/RELEASING.md); packaging does not create a tag or publish anything. If the VideoIPath site uses a private CA, see [Using a VideoIPath site’s private CA with DriverHub](../../Drivers/RELEASING.md#using-a-videoipath-sites-private-ca-with-driverhub); this release is the worked example there.
 
+For deployment on multiple Nomad clients, see [Try active/passive standby](#try-activepassive-standby).
+
 ## 1. Start with the capability you need
 
 You do not need media routing to expose a temperature or gain control. Keep unsupported capabilities out of your structure, and return a correlated error for unsupported requests rather than pretending success.
@@ -159,5 +161,25 @@ Commission in order: authenticated connection → accepted structure → discove
 The SDP examples cover a bounded subset, not full ST 2110; populated IP overrides and sender-to-sender partner selection still require authoritative wire evidence. Do not infer physical SRT, FEC or redundancy capability from in-memory configuration storage. Keep connection orchestration and VideoIPath database access outside your driver.
 
 See the [contribution guidelines](../../CONTRIBUTING.md), [code of conduct](../../CODE_OF_CONDUCT.md) and [distribution notes](THIRD_PARTY.md) before contributing or packaging. This example is provided “as is,” without warranty; see the [license](../../LICENSE) and repository disclaimer.
+
+## Try active/passive standby
+
+Leave `replicas` at **1** for normal use, including Compose. In a standby-capable Driver Hub, choose **2** or **3** to run this driver on distinct Nomad clients. The [driver contract](../../Drivers/RELEASING.md#optional-nomad-standby) is language independent. The reusable Rust [election module](src/standby.rs) grants an expiring permit to the active callback in [`src/main.rs`](src/main.rs). The demo device is in memory: its settings are **not replicated**. For real hardware, read back authoritative device state on promotion.
+
+From `examples/rust_example`, with Rust and `nomad` on `PATH`, run:
+
+```sh
+cargo test --locked --test native_demo standby_handoff_and_partition_without_hub -- --ignored
+```
+
+On Linux with Docker and `nomad` installed but no host Rust toolchain, run the same test from that directory with:
+
+```sh
+docker run --rm -v "$PWD:/src:ro" -w /src \
+  -v "$(command -v nomad):/usr/bin/nomad:ro" -e CARGO_TARGET_DIR=/tmp/target \
+  rust:1.98.1 cargo test --locked --test native_demo standby_handoff_and_partition_without_hub -- --ignored
+```
+
+The test starts two actual driver processes, a disposable loopback Nomad server, and a local TLS WebSocket peer. It exercises graceful handoff and then cuts only the owner's lock connection. No Hub, existing cluster, credentials, or device is needed. It tests lease behavior, not hardware fencing or production workload ACLs.
 
 [Repository guide](../../README.md) · [All examples](../README.md) · [Nevion VideoIPath](https://nevion.com/videoipath)

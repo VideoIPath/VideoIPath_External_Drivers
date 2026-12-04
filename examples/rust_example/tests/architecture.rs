@@ -24,6 +24,7 @@ fn application_and_domain_do_not_construct_transports_or_tasks() {
 
 #[test]
 fn canonical_package_version_is_reported_by_structure_and_executable() {
+    assert_eq!(include_str!("../VERSION").trim(), env!("CARGO_PKG_VERSION"));
     assert_eq!(
         rust_example::registry::Registry::new().structure()["version"],
         env!("CARGO_PKG_VERSION")
