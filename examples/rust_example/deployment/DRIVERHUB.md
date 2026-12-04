@@ -25,7 +25,7 @@ docker compose -f compose.yaml config --quiet
 docker compose -f compose.yaml run --rm --no-deps --pull never driver check-config
 ```
 
-Stop the previous owner before starting the replacement, including when moving between hosts. Never run two instances using the same node UUID. Retain the same project name, UUID, credential reference and trust configuration.
+For standalone Compose, stop the previous owner before starting the replacement, including when moving between hosts. Never run two standalone instances using the same node UUID. Retain the same project name, UUID, credential reference and trust configuration.
 
 ```sh
 docker compose -f compose.yaml up -d --wait --no-build --pull never
@@ -44,8 +44,47 @@ The supplied Compose file and native `driver` command do not enable the listener
 
 ## Recovery and rollback
 
-Back up the protected site settings, UUID, CA references and the previous four package files before upgrading. The named volume holds diagnostics; it does not persist the demo's controls or alarms. Record desired demo values and reapply after restart. To roll back, stop the current instance, restore the previous deployment files and image, validate the previous configuration, and start it as the sole owner. For a host move, fence the old instance first; there is no cross-host lock. See `RELEASE-NOTES.md` for version-specific migration limits.
+Back up the protected site settings, UUID, CA references and the previous four package files before upgrading. The named volume holds diagnostics; it does not persist the demo's controls or alarms. Record desired demo values and reapply after restart. To roll back a standalone deployment, stop the current instance, restore the previous deployment files and image, validate the previous configuration, and start it as the sole owner. For a standalone host move, fence the old instance first; Compose has no cross-host lock. See `RELEASE-NOTES.md` for version-specific migration limits.
 
 ### Active/passive standby (schema v3)
 
-This example now requires a Hub build that understands v3. Leave `replicas` at 1 unless the installation is configured for Nomad lock access. With 2 or 3, Hub places replicas on distinct clients. Only the lock holder connects to VideoIPath; a passive replica serves `GET /standby` on the control port. The demo's in-memory settings are local to each replica. See the Hub operations guide for the per-device workload policy and the example README for the local handoff test.
+With Driver Hub v0.2.3 or later, set `replicas` to 2 or 3 to run one active driver and up to two standbys on distinct eligible Nomad clients. Each replica uses Nomad's Task API and the task's workload identity to contend for the same Nomad Variable lock, `driver-standby/<node UUID>`, in the job's namespace. Only the lock holder connects to VideoIPath. The demo's in-memory settings are local to each replica.
+
+#### Configure Nomad lock access
+
+On an **ACL-enabled** cluster, a Nomad administrator must grant the driver's workload identity `write` on the lock path before starting multiple replicas. Driver Hub exposes the workload identity when it creates the job, but the token configured in Driver Hub for managing jobs does not grant permissions to the workload. On an ACL-disabled cluster, no ACL policy is needed; the job still uses its workload identity to authenticate to the Task API. A single replica (`replicas: 1`, the default) does not use a Nomad lock.
+
+**One-time setup for a dedicated Driver Hub namespace.** Use this option when all workloads in the namespace can be trusted with all driver lock paths in that namespace. Run the following with a Nomad management token. Skip the namespace creation command if it already exists:
+
+```sh
+nomad namespace apply -description="Driver Hub deployments" driverhub
+nomad acl policy apply -namespace=driverhub driverhub-standby - <<'HCL'
+namespace "driverhub" {
+  variables {
+    path "driver-standby/*" {
+      capabilities = ["write"]
+    }
+  }
+}
+HCL
+```
+
+In **Driver Hub → Environment → Nomad → Configuration**, set the namespace to `driverhub` and supply a Nomad token authorized to manage jobs there. Once saved, this is the target for new deployments. Driver Hub clears the site's VideoIPath defaults when the namespace changes; reconfigure them if your deployments use those defaults. Existing jobs keep their original namespace. To move a deployment while keeping its node UUID, stop the old deployment and verify that all its replicas have exited before starting it in the new namespace. Locks in different namespaces do not coordinate with each other.
+
+**Per-deployment setup for a shared namespace or driver isolation.** Stage the deployment to get its node UUID. Replace `UUID` with that lowercase UUID and `default` with the job's actual namespace in the command and policy. This grants access only to the `driver` task of that deployment:
+
+```sh
+nomad acl policy apply -namespace=default -job=driverhub-UUID -group=device -task=driver standby-UUID - <<'HCL'
+namespace "default" {
+  variables {
+    path "driver-standby/UUID" {
+      capabilities = ["write"]
+    }
+  }
+}
+HCL
+```
+
+#### Verify the deployment
+
+Use `nomad job status -namespace='*'` to confirm that the job is in the namespace covered by the policy. Once the replicas settle, expect one active replica with `active: Nomad lease acquired` in its log and a successful `GET /control` once connected. The other replicas should return `200` from `GET /standby` on the control port. A lock already held by another replica is normal. Repeated `passive: cannot establish ownership` warnings indicate the lock request failed; check the job namespace, policy attachment and lock path first. The warning can also represent a non-ACL rejection.

@@ -138,7 +138,7 @@ the recorded image **and its matching Compose/configuration files**, with the sa
 node ID. Reapply demo state after restart. Never use rolling overlap or `--scale`
 for this node. See the [changelog](CHANGELOG.md) for version-specific migration notes.
 
-The OS lock blocks same-host duplicates only when every project binds the same underlying host directory. Different hosts need explicit singleton ownership; this example provides no cross-host lease or leader election. Changing a node ID creates a replacement identity and requires deliberate Inventory/reference migration.
+In standalone Compose, the OS lock blocks same-host duplicates only when every project binds the same underlying host directory. Different hosts need explicit singleton ownership. For cross-host standby with Driver Hub, see [Configure Nomad lock access](deployment/DRIVERHUB.md#configure-nomad-lock-access). Changing a node ID creates a replacement identity and requires deliberate Inventory/reference migration.
 
 ### Token and CA rotation
 
