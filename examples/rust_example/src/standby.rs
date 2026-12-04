@@ -35,7 +35,9 @@ impl HeartbeatError {
     fn transient(&self) -> bool {
         match self {
             Self::TimedOut | Self::Transport => true,
-            Self::Rejected(code) => code.is_server_error() || *code == StatusCode::TOO_MANY_REQUESTS,
+            Self::Rejected(code) => {
+                code.is_server_error() || *code == StatusCode::TOO_MANY_REQUESTS
+            }
             Self::Invalid(_) => false,
         }
     }
@@ -123,18 +125,15 @@ impl Election {
         if !matches!(status, StatusCode::OK | StatusCode::CONFLICT) {
             return Err(HeartbeatError::Rejected(status));
         }
-        let body: Value = response
-            .json()
-            .await
-            .map_err(|error| {
-                if error.is_timeout() {
-                    HeartbeatError::TimedOut
-                } else if error.is_body() {
-                    HeartbeatError::Transport
-                } else {
-                    HeartbeatError::Invalid("invalid Nomad heartbeat response")
-                }
-            })?;
+        let body: Value = response.json().await.map_err(|error| {
+            if error.is_timeout() {
+                HeartbeatError::TimedOut
+            } else if error.is_body() {
+                HeartbeatError::Transport
+            } else {
+                HeartbeatError::Invalid("invalid Nomad heartbeat response")
+            }
+        })?;
         if body["Path"] != self.path || body["Namespace"] != self.namespace {
             return Err(HeartbeatError::Invalid(
                 "unexpected Nomad heartbeat identity",
