@@ -77,6 +77,8 @@ Declare `controlHealth` and this ordinary deployment input (the name and bounds 
 
 `1` selects single-instance mode. `2` or `3` selects one active and up to one or two standbys on distinct eligible clients. Nomad supplies the workload identity and Task API socket. All replicas of a device must use the same cluster, namespace and stable `node_id`, including through upgrades. Do not use separate clusters or namespaces to control the same device.
 
+On ACL-enabled Nomad clusters, the task's workload identity needs `write` access to its lock path in the job's namespace. This is a deployment prerequisite, separate from the driver's declaration and Driver Hub's job-management permissions. See [Configure Nomad lock access](../examples/rust_example/deployment/DRIVERHUB.md#configure-nomad-lock-access) for the namespace-wide and per-deployment policy examples.
+
 | Driver state | Contract |
 | --- | --- |
 | Passive | Prepare local resources only; no VideoIPath session, device writes, or device login that would displace the owner. Contend for `driver-standby/<canonical lowercase node UUID>` in the job namespace via the [Nomad Variable Locks API](https://developer.hashicorp.com/nomad/api-docs/variables/locks). Never fall back to standalone if access fails. |

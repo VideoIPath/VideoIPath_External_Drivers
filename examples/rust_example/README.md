@@ -166,6 +166,8 @@ See the [contribution guidelines](../../CONTRIBUTING.md), [code of conduct](../.
 
 Leave `replicas` at **1** for normal use, including Compose. In a standby-capable Driver Hub, choose **2** or **3** to run this driver on distinct Nomad clients. The [driver contract](../../Drivers/RELEASING.md#optional-nomad-standby) is language independent. The reusable Rust [election module](src/standby.rs) grants an expiring permit to the active callback in [`src/main.rs`](src/main.rs). The demo device is in memory: its settings are **not replicated**. For real hardware, read back authoritative device state on promotion.
 
+Before enabling multiple replicas on an ACL-enabled cluster, [configure Nomad lock access](deployment/DRIVERHUB.md#configure-nomad-lock-access) for the namespace where Driver Hub submits the job. The local test below uses a disposable cluster and does not require that setup.
+
 From `examples/rust_example`, with Rust and `nomad` on `PATH`, run:
 
 ```sh
