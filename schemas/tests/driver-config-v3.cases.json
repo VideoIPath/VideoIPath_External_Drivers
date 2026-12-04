@@ -1,0 +1,17 @@
+{
+  "schema": "driver-config",
+  "base": {
+    "schemaVersion": 3,
+    "standby": "nomad-cas-v2",
+    "controlHealth": {"port": 8080, "path": "/control"},
+    "inputs": [{"name": "replicas", "type": "integer", "env": "DRIVER_REPLICAS", "required": false, "default": 1, "minimum": 1, "maximum": 3}]
+  },
+  "cases": [
+    {"rule": "standby", "valid": true, "note": "new standby driver"},
+    {"rule": "standby", "valid": true, "patch": {"standby": null, "controlHealth": null, "inputs": []}, "note": "single instance needs no standby machinery"},
+    {"rule": "standby", "valid": true, "patch": {"standby": "nomad-lock-v1"}, "note": "published legacy driver"},
+    {"rule": "standby", "valid": false, "patch": {"standby": "future-v4"}, "at": "/standby"},
+    {"rule": "standby", "valid": false, "patch": {"inputs": []}, "at": "/inputs"},
+    {"rule": "standby", "valid": false, "patch": {"controlHealth": null}, "at": "/controlHealth"}
+  ]
+}

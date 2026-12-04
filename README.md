@@ -22,7 +22,7 @@ then add only the capabilities your device needs. A small in-memory demonstratio
 device lets you run the lessons without equipment, a second service or a VideoIPath
 connection. Replace its operations with your vendor API when building your driver.
 
-For new drivers intended for Nomad, we recommend implementing [active/passive standby](Drivers/RELEASING.md#optional-nomad-standby). Follow the [Rust example and its handoff test](examples/rust_example/README.md#try-activepassive-standby). Support is optional; even a standby-capable driver starts as a single instance unless the operator selects multiple replicas.
+For Driver Hub, describe the inputs your driver reads in a [v3 declaration](Drivers/RELEASING.md#input-bindings). Leave standby out for a single instance. If the driver implements [CAS standby](Drivers/RELEASING.md#optional-nomad-standby), the operator selects one, two or three replicas of the same release.
 
 | Your next step | Start here |
 | --- | --- |

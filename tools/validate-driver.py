@@ -25,7 +25,6 @@ import driverhub_contract as contract
 
 FIXTURES = contract.SCHEMAS / "tests"
 CHECKLIST = "Drivers/RELEASING.md#driver-hub-checklist"
-V2_STATUS = "Drivers/RELEASING.md#declaration-schemaversion-2"
 
 
 def driver_directories():
@@ -67,10 +66,12 @@ def directory_findings(directory):
                 problems.append(("driver-config.json", f"/schemaVersion: version {version} is valid here, but no Driver Hub "
                                                        "published release reads it yet; use a compatible local Hub build "
                                                        "(Drivers/RELEASING.md#optional-nomad-standby)"))
-            if not errors and version in contract.HUB_READS and version != 1:
-                notes.append(("driver-config.json", f"schemaVersion {version} needs a current Driver Hub; "
-                                                     f"older releases refuse it "
-                                                     f"({V2_STATUS if version == 2 else 'Drivers/RELEASING.md#optional-nomad-standby'})"))
+            if not errors and version in (1, 2):
+                notes.append(("driver-config.json", f"schemaVersion {version} remains supported; use v3 for new drivers"))
+            if not errors and document.get("standby") == "nomad-lock-v1":
+                notes.append(("driver-config.json", "legacy Nomad locks remain supported; use CAS for new standby implementations, not a declaration-only rename"))
+            if not errors and document.get("standby") == "nomad-cas-v2":
+                notes.append(("driver-config.json", "CAS standby requires Driver Hub v0.2.11+; deploy with 1 (default), 2 or 3 replicas"))
             if not errors and "controlHealth" not in document:
                 notes.append(("driver-config.json", "no controlHealth, so Driver Hub shows communication as not observable"))
     return relative, problems, notes
