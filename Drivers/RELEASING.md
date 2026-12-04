@@ -67,7 +67,7 @@ When assembling the record, copy the field from that file at the **release commi
 
 ### Optional Nomad standby
 
-Use declaration **v3** with `"standby": "nomad-lock-v1"` only for a driver that implements the contract below. v1/v2 drivers and v3 drivers without the capability still run as single instances. Driver Hub v0.2.3 and later support v3. The protocol between the driver and VideoIPath is unchanged.
+Use declaration **v3** and declare the exact election protocol implemented by the image: `nomad-lock-v1` (Nomad Variable Locks, Driver Hub v0.2.3+) or `nomad-cas-v2` (fast conditional heartbeats, requires a Hub build supporting this value). v1/v2 drivers and v3 drivers without standby still run as single instances. The protocol between the driver and VideoIPath is unchanged. Never roll between election protocols with live replicas; stop and verify exit of every old process first, including on rollback.
 
 Declare `controlHealth` and this ordinary deployment input (the name and bounds are part of the contract):
 
@@ -81,12 +81,20 @@ On ACL-enabled Nomad clusters, the task's workload identity needs `write` access
 
 | Driver state | Contract |
 | --- | --- |
-| Passive | Prepare local resources only; no VideoIPath session, device writes, or device login that would displace the owner. Contend for `driver-standby/<canonical lowercase node UUID>` in the job namespace via the [Nomad Variable Locks API](https://developer.hashicorp.com/nomad/api-docs/variables/locks). Never fall back to standalone if access fails. |
-| Active | Use a 10-second TTL and 10-second lock delay. Promote only on confirmed acquisition. Renew the same lock ID. Bound authority by a monotonic deadline measured from the **start** of the confirmed request, with margin before TTL. Establish the device session, read actual device state, then handle VideoIPath traffic. Never replay an unconfirmed write. |
-| Demoting | Revoke the local write permit, cancel and drain active operations and close the session. Release the matching lock only after an orderly drain. On uncertain renewal, stop active work and let the lease expire. A restarted replica starts passive. |
+| Passive | Prepare local resources only; no VideoIPath session, device writes, or device login that would displace the owner. Contend for `driver-standby/<canonical lowercase node UUID>` in the job namespace. Never fall back to standalone if access fails. |
+| Active | Promote only on confirmed acquisition. Bound authority by a monotonic deadline measured from the **start** of the confirmed request. Establish the device session, read actual device state, then handle VideoIPath traffic. Never replay an unconfirmed write. |
+| Demoting | Revoke the local write permit, cancel and drain active operations and close the session. On uncertain renewal, stop active work. A restarted replica starts passive. |
 | Observation | On the declared control port, `GET /standby` succeeds only for a prepared passive replica recently able to contend; `controlHealth` succeeds only for a communicating active owner. Both may fail during transition. Neither check elects the owner. |
 
-This is **cooperative** ownership. A lease cannot recall a command already sent or fence a suspended process at the physical device. A driver that needs strict single-writer safety must also use device-enforced ownership or an independently verified fence. Nomad quorum is a runtime dependency; Driver Hub is not.
+**`nomad-lock-v1`:** Use the [Nomad Variable Locks API](https://developer.hashicorp.com/nomad/api-docs/variables/locks) with a 10-second TTL and 10-second lock delay. Renew the same lock ID with margin before TTL. Release the matching lock only after an orderly drain; otherwise let Nomad expire it.
+
+**`nomad-cas-v2`:** Use [Variable check-and-set writes](https://developer.hashicorp.com/nomad/api-docs/variables/variables) and monotonically increasing `ModifyIndex` revisions. No wall-clock timestamps are exchanged.
+
+- A contender starts with `cas=0` (create only). On HTTP 409, observe the conflict's revision, wait **at least 2 seconds from receiving it**, then write only with `cas=<observed revision>`. A further conflict restarts the wait using the new revision. On any ambiguous outcome restart from `cas=0`. Never use an unconditional write or delete.
+- Every write carries a new random UUID in `Items.pulse`. Grant authority only on HTTP 200 with the expected path, namespace, pulse and a strictly advanced revision. A confirmed write grants at most **1.4 seconds from request start**. Renew with the last confirmed revision (Rust example: every 400 ms, 750 ms request timeout). Never extend an already-expired permit. A contender cannot win on the same revision until after the old permit expires; any successful renewal invalidates the contender's CAS.
+- On stop, crash or coordination loss, leave the last revision intact. Under low latency a warm standby needs at most two observation intervals plus request and connection time: the first attempt can discover a final heartbeat, the second can win. This targets a usable successor within five seconds, not a deadline during quorum loss. Budget for roughly 2.5 successful Nomad writes per second per active driver and one CAS attempt per two seconds per standby; qualify the cluster at production scale.
+
+This is **cooperative** ownership. A lease cannot recall a command already sent or fence a suspended process at the physical device. A driver that needs strict single-writer safety must also use device-enforced ownership or an independently verified fence. Do not delete, restore or modify the variable out of band while any replica can run. Nomad quorum is a runtime dependency; Driver Hub is not.
 
 See the [Rust implementation and local failover test](../examples/rust_example/README.md#try-activepassive-standby).
 

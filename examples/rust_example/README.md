@@ -182,6 +182,6 @@ docker run --rm -v "$PWD:/src:ro" -w /src \
   rust:1.98.1 cargo test --locked --test native_demo standby_handoff_and_partition_without_hub -- --ignored
 ```
 
-The test starts two actual driver processes, a disposable loopback Nomad server, and a local TLS WebSocket peer. It exercises graceful handoff and then cuts only the owner's lock connection. No Hub, existing cluster, credentials, or device is needed. It tests lease behavior, not hardware fencing or production workload ACLs.
+The test uses real driver processes, a disposable loopback Nomad server, and a local TLS WebSocket peer. It exercises graceful handoff, cuts only the owner's coordination connection, and kills the owner with two warm standbys. In the partition and crash cases the successor must answer `get_structure` within five seconds. No Hub, existing cluster, credentials, or device is needed. This measures the driver path; it does not certify a production cluster, UI refresh time, or hardware fencing.
 
 [Repository guide](../../README.md) · [All examples](../README.md) · [Nevion VideoIPath](https://nevion.com/videoipath)
