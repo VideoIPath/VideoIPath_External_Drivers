@@ -412,7 +412,8 @@ async fn standby_handoff_and_partition_without_hub() {
         })
         .await;
         tokio::time::sleep(Duration::from_millis(1600)).await;
-        exchange(&mut ws, 7, "get_structure", json!({})).await;
+        let structure = exchange(&mut ws, 7, "get_structure", json!({})).await;
+        validate_structure(&structure).unwrap();
     }
     first.terminate().await;
     let mut ws = accept(&backend, &tls).await;
@@ -467,13 +468,20 @@ async fn standby_handoff_and_partition_without_hub() {
     })
     .await;
     eprintln!("SIGKILL to successful get_structure: {:?}", crash.elapsed());
+    // Rebooted former owner: same device identity and local directories. Its
+    // previous revision grants no priority over the surviving active generation.
+    let _restarted = Process::spawn(&mut command, dir.path());
+    wait_path(ports[3], "/standby", 200).await;
+    wait_probe(ports[3], 503).await;
     assert!(
         timeout(Duration::from_secs(3), backend.accept())
             .await
             .is_err(),
-        "a competing standby opened a second session"
+        "a standby opened a second session after the former owner returned"
     );
-    exchange(&mut ws, 6, "get_structure", json!({})).await;
+    let structure = exchange(&mut ws, 6, "get_structure", json!({})).await;
+    validate_structure(&structure).unwrap();
+    wait_path(ports[3], "/standby", 200).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

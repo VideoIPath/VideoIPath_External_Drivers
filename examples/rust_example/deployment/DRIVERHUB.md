@@ -52,6 +52,8 @@ Set `replicas` to 2 or 3 to run one active driver and up to two standbys on dist
 
 For upgrade or rollback between `nomad-lock-v1` (0.7.0) and `nomad-cas-v2` (0.8.0), stop the deployment and confirm **all** previous driver processes have exited before changing versions. Do not edit or delete the coordination variable while any replica can still run. The namespace, device UUID and ACL path stay the same.
 
+There is no preferred node or automatic failback. If a standby takes over and the former owner restarts, the returning process starts passive and does not connect to VideoIPath while the new owner keeps renewing. It can take over again only by winning a new election.
+
 #### Configure Nomad lock access
 
 On an **ACL-enabled** cluster, a Nomad administrator must grant the driver's workload identity `write` on the lock path before starting multiple replicas. Driver Hub exposes the workload identity when it creates the job, but the token configured in Driver Hub for managing jobs does not grant permissions to the workload. On an ACL-disabled cluster, no ACL policy is needed; the job still uses its workload identity to authenticate to the Task API. A single replica (`replicas: 1`, the default) does not use a Nomad lock.
