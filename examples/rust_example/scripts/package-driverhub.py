@@ -72,7 +72,23 @@ def image_digest(path):
         return root["digest"]
 
 
-def build(output):
+def write_bundle(bundle, commit):
+    driver = f"{commit}:{SOURCE}"
+    # The offline README and source-only build instructions have different audiences.
+    files = {
+        "README.md": f"{driver}/deployment/DRIVERHUB.md",
+        "RELEASE-NOTES.md": f"{driver}/CHANGELOG.md",
+        "LICENSE": f"{commit}:LICENSE",
+    }
+    for name in ("compose.yaml", ".env.example", "driver-config.json", "THIRD_PARTY.md"):
+        files[name] = f"{driver}/{name}"
+    with tarfile.open(bundle, "w:gz") as deployment:
+        for name, revision in files.items():
+            add_bytes(deployment, name, git("show", revision))
+        add_distribution(deployment, commit)
+
+
+def build(output, *, bundle_only=False):
     commit = git("rev-parse", "HEAD").decode().strip()
     driver = f"{commit}:{SOURCE}"
     declaration = git("show", f"{driver}/driver-config.json")
@@ -87,6 +103,11 @@ def build(output):
         scratch = Path(temp)
         assets = scratch / "assets"
         assets.mkdir()
+        bundle = assets / "deployment.tar.gz"
+        if bundle_only:
+            write_bundle(bundle, commit)
+            assets.rename(output)
+            return
         # Read from Git, never the worktree: local .env files, certificates and
         # edits cannot enter a package claiming to come from this revision.
         context = git("archive", driver, ".dockerignore", "Dockerfile", "src", "Cargo.toml", "Cargo.lock")
@@ -102,19 +123,7 @@ def build(output):
             shutil.copyfileobj(src, dest)
 
         (assets / "driver-config.json").write_bytes(declaration)
-        bundle = assets / "deployment.tar.gz"
-        # The offline README and source-only build instructions have different audiences.
-        files = {
-            "README.md": f"{driver}/deployment/DRIVERHUB.md",
-            "RELEASE-NOTES.md": f"{driver}/CHANGELOG.md",
-            "LICENSE": f"{commit}:LICENSE",
-        }
-        for name in ("compose.yaml", ".env.example", "driver-config.json", "THIRD_PARTY.md"):
-            files[name] = f"{driver}/{name}"
-        with tarfile.open(bundle, "w:gz") as deployment:
-            for name, revision in files.items():
-                add_bytes(deployment, name, git("show", revision))
-            add_distribution(deployment, commit)
+        write_bundle(bundle, commit)
 
         def checksum(path):
             with path.open("rb") as stream:
@@ -138,4 +147,6 @@ def build(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new output directory")
-    build(parser.parse_args().output.resolve())
+    parser.add_argument("--bundle-only", action="store_true", help="assemble just deployment.tar.gz")
+    args = parser.parse_args()
+    build(args.output.resolve(), bundle_only=args.bundle_only)

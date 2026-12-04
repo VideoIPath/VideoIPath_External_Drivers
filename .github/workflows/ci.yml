@@ -24,6 +24,8 @@ jobs:
       packaging: ${{ steps.select.outputs.packaging }}
       rust: ${{ steps.select.outputs.rust }}
       frames: ${{ steps.select.outputs.frames }}
+      bundle: ${{ steps.select.outputs.bundle }}
+      runtime: ${{ steps.select.outputs.runtime }}
       image: ${{ steps.select.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,10 +132,24 @@ jobs:
             aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
             fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /source
 
-  image:
-    name: Rust example package and image
+  bundle:
+    name: Rust example deployment bundle
     needs: changes
-    if: needs.changes.outputs.image == 'true'
+    if: needs.changes.outputs.bundle == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-jsonschema
+      - run: |
+          /usr/bin/python3 examples/rust_example/scripts/package-driverhub.py --bundle-only "$RUNNER_TEMP/driverhub"
+          bash .github/ci/check_bundle.sh "$RUNNER_TEMP/driverhub/deployment.tar.gz"
+
+  image:
+    name: ${{ needs.changes.outputs.image == 'true' && 'Rust example package and image' || 'Rust example runtime checks' }}
+    needs: changes
+    if: needs.changes.outputs.image == 'true' || needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -142,24 +158,46 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Identify exact packaged image inputs and verification workflow
+        id: inputs
+        run: |
+          # ls-tree includes filenames, modes and the entire src tree (not just file contents).
+          key=$(git ls-tree HEAD -- .dockerignore Dockerfile src Cargo.toml Cargo.lock scripts/package-driverhub.py | sha256sum | cut -d' ' -f1)
+          echo "key=verified-linux-amd64-${{ hashFiles('.github/workflows/ci.yml') }}-$key" >> "$GITHUB_OUTPUT"
+      - name: Restore a verified image for runtime-only changes
+        id: verified
+        if: needs.changes.outputs.runtime == 'true'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          key: ${{ steps.inputs.outputs.key }}
+          path: ${{ runner.temp }}/rust-example.tar
+      - name: Load matching verified image
+        if: steps.verified.outputs.cache-hit == 'true'
+        run: docker load -i "$RUNNER_TEMP/rust-example.tar"
       - name: Install the contract validator and image tools
+        if: steps.verified.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq skopeo python3-jsonschema
       - name: Package the DriverHub candidate from this revision
+        if: steps.verified.outputs.cache-hit != 'true'
         # The packager validates the declaration by its own schemaVersion before building
         # and verifies every asset before writing the output directory.
         run: |
           docker buildx create --driver docker-container --use
           /usr/bin/python3 scripts/package-driverhub.py "$RUNNER_TEMP/driverhub"
       - name: Verify the release assets independently and import the packaged image for testing
+        if: steps.verified.outputs.cache-hit != 'true'
         run: |
           /usr/bin/python3 ../../tools/validate-driver.py release "$RUNNER_TEMP/driverhub"
+          bash ../../.github/ci/check_bundle.sh "$RUNNER_TEMP/driverhub/deployment.tar.gz"
           gzip -dc "$RUNNER_TEMP"/driverhub/*.oci.tar.gz > "$RUNNER_TEMP/driverhub-image.tar"
-          skopeo copy "oci-archive:$RUNNER_TEMP/driverhub-image.tar" "docker-daemon:rust-example:${{ github.sha }}"
+          skopeo copy "oci-archive:$RUNNER_TEMP/driverhub-image.tar" docker-daemon:rust-example:ci-verified
       - name: Save candidate for an unprivileged offline-image scan
-        run: docker save rust-example:${{ github.sha }} -o "$RUNNER_TEMP/rust-example.tar"
+        if: steps.verified.outputs.cache-hit != 'true'
+        run: docker save rust-example:ci-verified -o "$RUNNER_TEMP/rust-example.tar"
       - name: Block fixable high or critical vulnerabilities
+        if: steps.verified.outputs.cache-hit != 'true'
         run: |
           # The scanner gets the image archive, not the Docker socket or registry credentials.
           docker run --rm \
@@ -169,15 +207,27 @@ jobs:
       - name: Verify non-root read-only execution
         run: |
           docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
-            rust-example:${{ github.sha }} --version
+            rust-example:ci-verified --version
+      - name: Check deployment contract and Compose configuration
+        if: needs.changes.outputs.rust != 'true'
+        run: |
+          cargo test --locked --test deployment_contract --test declared_values -- --include-ignored
+          COMPOSE_PROJECT_NAME=runtime-check DRIVER_IMAGE=rust-example:ci-verified VIDEOIPATH_TOKEN=synthetic \
+            VIDEOIPATH_NODE_ID=afe3cf0d-d906-4a89-a495-5f6a989a16c1 sh scripts/check-compose.sh .env.example
       - name: Verify singleton Compose lifecycle without a live target
-        run: sh scripts/runtime-smoke.sh rust-example:${{ github.sha }}
+        run: sh scripts/runtime-smoke.sh rust-example:ci-verified
+      - name: Cache the tested image for runtime-only changes
+        if: github.ref == 'refs/heads/main' && steps.verified.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          key: ${{ steps.inputs.outputs.key }}
+          path: ${{ runner.temp }}/rust-example.tar
       # Publication is separate from CI. Publish the tested digest.
 
   result:
     name: CI result
     if: always()
-    needs: [changes, drivers, contracts, checks, frames, image]
+    needs: [changes, drivers, contracts, checks, frames, bundle, image]
     runs-on: ubuntu-24.04
     steps:
       - name: Summarize selected checks
