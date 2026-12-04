@@ -16,7 +16,7 @@ pub mod protocol;
 pub mod registry;
 mod sdp;
 pub mod session;
-pub mod standby;
+pub use driverhub_standby as standby;
 pub mod tls;
 
 // Transport/fault-injection equipment is optional, not part of the driver lesson.

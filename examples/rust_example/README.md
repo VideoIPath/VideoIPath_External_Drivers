@@ -164,7 +164,9 @@ See the [contribution guidelines](../../CONTRIBUTING.md), [code of conduct](../.
 
 ## Try active/passive standby
 
-Leave `replicas` at **1** for normal use, including Compose. In a standby-capable Driver Hub, choose **2** or **3** to run this driver on distinct Nomad clients. The [driver contract](../../Drivers/RELEASING.md#optional-nomad-standby) is language independent. The reusable Rust [election module](src/standby.rs) grants an expiring permit to the active callback in [`src/main.rs`](src/main.rs). The demo device is in memory: its settings are **not replicated**. For real hardware, read back authoritative device state on promotion.
+Leave `replicas` at **1** for normal use, including Compose. In Driver Hub v0.2.11+ choose **2** or **3** to run this driver on distinct Nomad clients. The [driver contract](../../Drivers/RELEASING.md#optional-nomad-standby) is language independent. The demo device is in memory: its settings are **not replicated**. For real hardware, read back authoritative device state on promotion.
+
+For your own Rust driver, copy the self-contained [`driverhub-standby` crate](src/standby/) into your build context (for example, `vendor/driverhub-standby/`) and add `driverhub-standby = { path = "vendor/driverhub-standby" }` under `[dependencies]`. Include that directory in the Docker build. The crate owns contention, renewal and permit expiry; it has no dependency on the demo device or VideoIPath transport. Follow the actual [active callback and readiness wiring](src/main.rs): with one replica use `Permit::standalone()`; with two or three run `Election::environment(node_id)?.run(...)`. Never fall back to standalone on election failure. Your callback must gate external writes on the permit and drain sessions on cancellation. Run the handoff test below, and exercise the same failure cases with your device.
 
 Before enabling multiple replicas on an ACL-enabled cluster, [configure Nomad lock access](deployment/DRIVERHUB.md#configure-nomad-lock-access) for the namespace where Driver Hub submits the job. The local test below uses a disposable cluster and does not require that setup.
 

@@ -2,6 +2,7 @@ import asyncio
 import argparse
 import json
 import logging
+import os
 import ssl
 import uuid
 
@@ -434,6 +435,9 @@ async def connect_forever(args):
     if args.url.startswith("wss://"):
 
         ssl_context = ssl.create_default_context()
+        ca_bundle = os.environ.get("VIDEOIPATH_CA_BUNDLE")
+        if ca_bundle:
+            ssl_context.load_verify_locations(cafile=ca_bundle)
 
         if args.insecure:
             ssl_context.check_hostname = False
@@ -481,18 +485,21 @@ def parse_args():
 
     parser.add_argument(
         "--url",
-        required=True,
+        default=os.environ.get("VIDEOIPATH_URL"),
+        required=not os.environ.get("VIDEOIPATH_URL"),
         help="wss://vip/x-driver/v1"
     )
 
     parser.add_argument(
         "--token",
-        required=True
+        default=os.environ.get("VIDEOIPATH_TOKEN"),
+        required=not os.environ.get("VIDEOIPATH_TOKEN")
     )
 
     parser.add_argument(
         "--node-id",
-        required=True
+        default=os.environ.get("VIDEOIPATH_NODE_ID"),
+        required=not os.environ.get("VIDEOIPATH_NODE_ID")
     )
 
     parser.add_argument(

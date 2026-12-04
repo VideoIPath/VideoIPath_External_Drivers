@@ -23,7 +23,7 @@ path = "examples/latency.rs"
 required-features = ["device-lab"]
 
 [dependencies]
-reqwest = { version = "0.13", default-features = false, features = ["json"] }
+driverhub-standby = { path = "src/standby" }
 httparse = "1.10.1"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util", "fs", "signal"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots"] }

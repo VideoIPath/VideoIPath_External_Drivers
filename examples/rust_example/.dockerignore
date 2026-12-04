@@ -6,6 +6,7 @@
 !src/
 !src/**/
 !src/**/*.rs
+!src/standby/Cargo.toml
 # Defense in depth: these never belong in a source subtree or build context.
 **/.env*
 **/*.pem

@@ -1,5 +1,8 @@
 //! Cooperative ownership using the allocation's Nomad Task API, independent of Driver Hub.
 //! A permit belongs to one active generation. It is never reused by its successor.
+//! Run device and VideoIPath sessions only inside [`Election::run`]'s active
+//! callback. Check [`Permit::valid`] immediately before each external write;
+//! on cancellation close sessions and drain work before the callback returns.
 use reqwest::{Client, StatusCode};
 use serde_json::{Value, json};
 use std::{

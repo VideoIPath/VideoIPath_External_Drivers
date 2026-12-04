@@ -1,10 +1,18 @@
-# VideoIPath External Driver external
+# Single-instance Driver Hub starter (Python)
 
 A Python reference implementation of a VideoIPath External Driver using WebSockets.
 
 The external connects to a VideoIPath server, exposes a configurable device structure, responds to protocol requests, stores dynamic values in memory, validates incoming value updates, and automatically reconnects after a disconnection.
 
-This example is a protocol reference only. It has no Dockerfile and no `driver-config.json`, so Driver Hub cannot build, configure or deploy it. For what Driver Hub needs, see [Driver Hub compatibility](../../Drivers/RELEASING.md#driver-hub-compatibility).
+## Start a Driver Hub driver
+
+1. Copy this directory to `Drivers/<Vendor>/<Driver>` and replace the in-memory example with your device operations. Keep `driver-config.json` at schema v3. It describes what the image actually reads; a single-instance driver needs no `standby` or `replicas` declaration.
+2. From the repository root run `python3 tools/validate-driver.py directory Drivers/<Vendor>/<Driver>` (install `jsonschema` first). Build the copied directory in Hub, or run `docker compose up --build` there with `VIDEOIPATH_URL`, `VIDEOIPATH_TOKEN`, and a stable `VIDEOIPATH_NODE_ID` supplied in the environment. In Hub the site connection supplies the URL and token, and Hub provides the node ID. This in-memory example does not claim a device health check.
+3. Test with your device before [publishing a version](../../Drivers/RELEASING.md#publish-a-version). The release record stays at v1; its version is independent of the config declaration. Published contributed drivers belong under `Drivers/<Vendor>/<Driver>`.
+
+For a private CA, Hub supplies the site bundle. In Compose, mount it read-only and set `VIDEOIPATH_CA_BUNDLE` to its container path.
+
+Only if the device can safely transfer control: implement [optional standby](../../Drivers/RELEASING.md#optional-nomad-standby). The same standby-capable release can be deployed with one, two, or three replicas.
 
 ## Features
 

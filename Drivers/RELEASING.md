@@ -2,6 +2,8 @@
 
 A release lets Driver Hub discover one driver's updates and lets an operator install the same image at a disconnected site. Publishing is optional. The usual [driver contribution requirements](../CONTRIBUTING.md#driver-expectations) still apply. A release is not Nevion certification. It requires no change to the VideoIPath External Driver API. What Driver Hub requires of the driver itself, such as its image, inputs, runtime behaviour and health endpoint, is in [Driver Hub compatibility](#driver-hub-compatibility), which ends with a checklist.
 
+**Writing your first driver?** Start with the [single-instance quickstart](../examples/Python/README.md#start-a-driver-hub-driver). Use `driver-config.json` v3, omit `standby`, declare the inputs your image reads, and run `python3 tools/validate-driver.py directory Drivers/<Vendor>/<Driver>`. You don't need to choose an election protocol. Come back here when you're ready to package a tested driver.
+
 ## What to publish
 
 Choose a repository-unique `driverId`, such as `exampleco-meter`. Keep it across directory moves and display-name changes; it identifies the software, not a device's `node_id`. Version each driver independently using [Semantic Versioning](https://semver.org/). Tag the reviewed source commit `drivers/<driverId>/v<version>`, for example `drivers/exampleco-meter/v1.4.0`. Mark a prerelease such as `1.5.0-rc.1` as a GitHub prerelease.
@@ -13,7 +15,7 @@ Attach these four files to the **same GitHub Release**:
 | Asset | Contents |
 | --- | --- |
 | `driver-release.json` | Version, source, platforms, and identities of the other three files. See the [release record schema](../schemas/driver-release-v1.schema.json). |
-| `driver-config.json` | Byte-for-byte copy of the input declaration in the tagged driver directory. See the [input declaration schema](../schemas/driver-config-v1.schema.json). Actual site settings never go here. |
+| `driver-config.json` | Byte-for-byte copy of the input declaration in the tagged driver directory. New drivers use the [v3 input declaration schema](../schemas/driver-config-v3.schema.json). Actual site settings never go here. |
 | `<name>.oci.tar.gz` | A gzip-compressed OCI image layout: `oci-layout`, `index.json`, and all referenced blobs. `index.json` points to one released manifest or multi-platform index. No external layers, builds or registry access may be needed at installation. |
 | `deployment.tar.gz` | At its root: `README.md`, `compose.yaml`, and `RELEASE-NOTES.md`. Include referenced runtime files and redistribution notices at their documented relative paths. Package only reviewed regular files and directories; exclude site data, credentials and links outside the package. |
 
@@ -67,7 +69,7 @@ When assembling the record, copy the field from that file at the **release commi
 
 ### Optional Nomad standby
 
-Use declaration **v3** and declare the exact election protocol implemented by the image: `nomad-lock-v1` (Nomad Variable Locks, Driver Hub v0.2.3+) or `nomad-cas-v2` (fast conditional heartbeats, requires a Hub build supporting this value). v1/v2 drivers and v3 drivers without standby still run as single instances. The protocol between the driver and VideoIPath is unchanged. Never roll between election protocols with live replicas; stop and verify exit of every old process first, including on rollback.
+Skip to [input bindings](#input-bindings) for a single-instance driver. For a new driver that implements active/passive failover, use config v3 with `"standby": "nomad-cas-v2"` (Driver Hub v0.2.11+). Reuse the [Rust election crate and handoff test](../examples/rust_example/README.md#try-activepassive-standby) or implement the same contract in your language. The operator chooses the replica count when deploying the driver.
 
 Declare `controlHealth` and this ordinary deployment input (the name and bounds are part of the contract):
 
@@ -86,8 +88,6 @@ On ACL-enabled Nomad clusters, the task's workload identity needs `write` access
 | Demoting | Revoke the local write permit, cancel and drain active operations and close the session. On uncertain renewal, stop active work. A restarted replica starts passive. |
 | Observation | On the declared control port, `GET /standby` succeeds only for a prepared passive replica recently able to contend; `controlHealth` succeeds only for a communicating active owner. Both may fail during transition. Neither check elects the owner. |
 
-**`nomad-lock-v1`:** Use the [Nomad Variable Locks API](https://developer.hashicorp.com/nomad/api-docs/variables/locks) with a 10-second TTL and 10-second lock delay. Renew the same lock ID with margin before TTL. Release the matching lock only after an orderly drain; otherwise let Nomad expire it.
-
 **`nomad-cas-v2`:** Use [Variable check-and-set writes](https://developer.hashicorp.com/nomad/api-docs/variables/variables) and monotonically increasing `ModifyIndex` revisions. No wall-clock timestamps are exchanged.
 
 - A contender starts with `cas=0` (create only). On HTTP 409, observe the conflict's revision, wait **at least 2 seconds from receiving it**, then write only with `cas=<observed revision>`. A further conflict restarts the wait using the new revision. On any ambiguous outcome restart from `cas=0`. Never use an unconditional write or delete.
@@ -98,13 +98,19 @@ This is **cooperative** ownership. A lease cannot recall a command already sent 
 
 See the [Rust implementation and local failover test](../examples/rust_example/README.md#try-activepassive-standby).
 
+#### Compatibility with published drivers
+
+Config v1/v2 and `nomad-lock-v1` are deprecated for new development. Hub still accepts them for existing drivers, including download, updates and rollback. The **release record** (`driver-release.json` v1) is not deprecated. Never replace published assets.
+
+Lock v1 uses the [Nomad Variable Locks API](https://developer.hashicorp.com/nomad/api-docs/variables/locks) with a 10-second TTL and lock delay. Keep its declaration while maintaining an image that actually uses locks. To migrate, publish a new image implementing CAS; stop and verify exit of every old replica before switching protocols, including on rollback. Changing just the declaration is not a migration.
+
 ### Input bindings
 
 Keep `driver-config.json` next to the driver's `README.md`. Stable input names let an operator reuse settings across versions; the binding tells Driver Hub where this particular image reads each value. Declare all configurable driver inputs needed for the documented deployment, including the VideoIPath connection and stable device identity where supplied to the image. Packaging controls such as `DRIVER_IMAGE`, host paths, and the Compose project name are deployment settings, not inputs to the driver.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "inputs": [
     {"name": "videoipathUrl", "type": "string", "required": true, "minLength": 1, "env": "VIDEOIPATH_URL"},
     {"name": "nodeId", "type": "string", "required": true, "env": "VIDEOIPATH_NODE_ID"},
@@ -234,7 +240,7 @@ Driver Hub ignores `deploymentBundle`; it is this repository's convention for ma
 
 ### Declaration (`driver-config.json`)
 
-The top level has `schemaVersion` 1 (or [2](#declaration-schemaversion-2), below), `inputs` (an array), and optionally `controlHealth`, [`deviceHealth`](#device-connection-devicehealth), `nodeIdInput` and `videoIPathInputs`. Each input:
+For new drivers the top level has `schemaVersion: 3`, `inputs` (an array), and optionally `controlHealth`, [`deviceHealth`](#device-connection-devicehealth), `nodeIdInput`, `videoIPathInputs` and [standby](#optional-nomad-standby). Each input:
 
 | Field | Rule |
 | --- | --- |
@@ -276,7 +282,7 @@ Read the value at startup and use it for `get_structure.data.label`. Preserve yo
 
 ### Declaration `schemaVersion` 2
 
-> **Driver Hub reads version 2. Older Driver Hub releases refuse it**, both in a published release and when building from source. If sites you support may still run an older Driver Hub, keep a version 1 release available for them. Move a driver to version 2 only in a **new** driver version: never change the assets of an existing one. The [shared fixtures](../schemas/tests/) define the rules and reason codes that this repository and Driver Hub both apply; change them only together.
+The following input rules apply to current v3 declarations as well as legacy v2. The [shared fixtures](../schemas/tests/) define the rules and reason codes that this repository and Driver Hub both apply; change them only together.
 
 Version 1 can say that an input is a non-empty string, but not that the driver accepts only `wss://` URLs, or only five log levels. Version 2 lets a driver declare those rules for one input at a time, so Driver Hub can check each value before deployment and before reserving a token, whether the value came from the operator, the site or a default. It is [version 1](#declaration-driver-configjson) with `"schemaVersion": 2` and two more input properties:
 
@@ -350,7 +356,7 @@ A declaration is only useful if it matches the parser. Add `tests/declared-value
 
 The Rust example's [declared-values.json](../examples/rust_example/tests/declared-values.json) and [declared_values.rs](../examples/rust_example/tests/declared_values.rs) show the pattern, including the rules its declaration cannot express.
 
-**Who checks what.** This repository checks that declarations are well formed and truthful, and ties each one to an immutable release by its SHA-256. Driver Hub reads version 1 and version 2, validates effective values before deployment or token reservation, shows the messages, and decides what to do about undeclared capabilities.
+**Who checks what.** The publisher validates the declaration and ties it to the release by SHA-256. Hub reads v3 and legacy v1/v2 declarations and checks effective values before deployment or token reservation.
 
 ### Runtime
 
