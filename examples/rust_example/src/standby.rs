@@ -11,10 +11,17 @@ use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(1);
-const RENEW: Duration = Duration::from_secs(2);
-// Less than the 10s server TTL. Measure from request START, never response receipt.
-const LOCAL_BUDGET: Duration = Duration::from_secs(7);
+const REQUEST_TIMEOUT: Duration = Duration::from_millis(750);
+const RENEW: Duration = Duration::from_millis(400);
+// Authority starts at request SEND. A contender waits longer than this from
+// RECEIVING the conflicting revision, then must still win a CAS on that revision.
+const LOCAL_BUDGET: Duration = Duration::from_millis(1400);
+const OBSERVATION: Duration = Duration::from_secs(2);
+
+enum Cas {
+    Written(u64),
+    Conflict(u64),
+}
 
 #[derive(Clone)]
 pub struct Permit(Option<Arc<RwLock<Option<Instant>>>>);
@@ -67,44 +74,45 @@ impl Election {
         })
     }
 
-    async fn request(&self, operation: &str, lock: Value) -> Result<Option<Uuid>, &'static str> {
-        let mut url = url::Url::parse(&format!(
-            "http://localhost/v1/var/{}?lock-{operation}",
-            self.path
-        ))
-        .map_err(|_| "invalid lock path")?;
+    async fn heartbeat(&self, expected: u64) -> Result<Cas, &'static str> {
+        // Even consecutive writes by the same process must advance ModifyIndex.
+        let pulse = Uuid::new_v4().to_string();
+        let mut url = url::Url::parse(&format!("http://localhost/v1/var/{}", self.path))
+            .map_err(|_| "invalid Nomad heartbeat path")?;
         url.query_pairs_mut()
-            .append_pair("namespace", &self.namespace);
+            .append_pair("namespace", &self.namespace)
+            .append_pair("cas", &expected.to_string());
         let response = self
             .client
             .put(url)
             .bearer_auth(&self.token)
-            .json(&json!({"Path":self.path, "Namespace":self.namespace, "Lock":lock}))
+            .json(&json!({"Path":self.path, "Namespace":self.namespace, "Items":{"pulse":pulse}}))
             .send()
             .await
-            .map_err(|_| "Nomad lock service unreachable")?;
-        if response.status() == StatusCode::CONFLICT {
-            return Ok(None);
-        }
-        if response.status() != StatusCode::OK {
-            return Err("Nomad rejected lock request; check workload ACL");
-        }
-        if operation == "release" {
-            return Ok(None);
+            .map_err(|_| "Nomad heartbeat service unreachable or timed out")?;
+        let status = response.status();
+        if !matches!(status, StatusCode::OK | StatusCode::CONFLICT) {
+            tracing::warn!(status = status.as_u16(), "Nomad rejected heartbeat CAS");
+            return Err("Nomad rejected heartbeat CAS");
         }
         let body: Value = response
             .json()
             .await
-            .map_err(|_| "invalid Nomad lock response")?;
+            .map_err(|_| "invalid Nomad heartbeat response")?;
         if body["Path"] != self.path || body["Namespace"] != self.namespace {
-            return Err("unexpected Nomad lock identity");
+            return Err("unexpected Nomad heartbeat identity");
         }
-        let id = body["Lock"]["ID"]
-            .as_str()
-            .and_then(|s| Uuid::parse_str(s).ok())
-            .filter(|id| !id.is_nil())
-            .ok_or("missing Nomad lock ID")?;
-        Ok(Some(id))
+        let index = body["ModifyIndex"]
+            .as_u64()
+            .ok_or("missing Nomad heartbeat revision")?;
+        if status == StatusCode::CONFLICT {
+            // Write-only ACLs can see conflict metadata, but not variable items.
+            return Ok(Cas::Conflict(index));
+        }
+        if index <= expected || body["Items"]["pulse"] != pulse {
+            return Err("unconfirmed Nomad heartbeat write");
+        }
+        Ok(Cas::Written(index))
     }
 
     pub async fn run<F, Fut>(
@@ -117,19 +125,14 @@ impl Election {
         F: Fn(CancellationToken, Permit) -> Fut,
         Fut: Future<Output = Result<(), &'static str>>,
     {
+        let mut expected = 0; // Create-only; never blindly overwrite an existing owner.
         while !stop.is_cancelled() {
             let started = Instant::now();
-            let acquired = self
-                .request("acquire", json!({"TTL":"10s","LockDelay":"10s"}))
-                .await;
-            passive_ready(matches!(acquired, Ok(None)) && !stop.is_cancelled());
-            if let Ok(Some(id)) = acquired
-                && stop.is_cancelled()
-            {
-                let _ = self.request("release", json!({"ID":id})).await;
-                break;
-            }
-            if let Ok(Some(id)) = acquired
+            let acquired = self.heartbeat(expected).await;
+            passive_ready(matches!(acquired, Ok(Cas::Conflict(_))) && !stop.is_cancelled());
+            // On ambiguity, discard the observation. A new generation starts from zero.
+            expected = 0;
+            if let Ok(Cas::Written(mut index)) = acquired
                 && started.elapsed() < LOCAL_BUDGET
                 && !stop.is_cancelled()
             {
@@ -146,41 +149,43 @@ impl Election {
                             break;
                         }
                         let sent = Instant::now();
-                        let reply = self.request("renew", json!({"ID":id})).await;
+                        let reply = self.heartbeat(index).await;
+                        let Ok(Cas::Written(next)) = reply else {
+                            tracing::warn!("heartbeat renewal unconfirmed; relinquishing ownership");
+                            break;
+                        };
                         let mut until = deadline.write().expect("permit lock");
                         let now = Instant::now();
-                        if !matches!(reply, Ok(Some(returned)) if returned == id)
-                            || !until.is_some_and(|end| now < end)
-                            || now >= sent + LOCAL_BUDGET
-                        {
+                        if !until.is_some_and(|end| now < end) || now >= sent + LOCAL_BUDGET {
                             break;
                         }
+                        index = next;
                         *until = Some(sent + LOCAL_BUDGET);
                     }
                 };
-                let (clean, completed) = tokio::select! { biased;
-                    _ = stop.cancelled() => (true, None),
-                    _ = renew => (false, None),
-                    result = &mut work => (true, Some(result)),
+                let completed = tokio::select! { biased;
+                    _ = stop.cancelled() => None,
+                    _ = renew => None,
+                    result = &mut work => Some(result),
                 };
                 *deadline.write().expect("permit lock") = None;
                 generation.cancel();
-                // No release until every active task and the WebSocket writer have exited.
+                // Leave the last revision in place. A late or crashed process must
+                // never clear the record belonging to a newer owner.
                 let result = match completed {
                     Some(result) => result,
                     None => work.await,
                 };
-                if clean && result.is_ok() {
-                    let _ = self.request("release", json!({"ID":id})).await;
-                }
                 tracing::info!("passive: active session drained");
                 result?;
+            } else if let Ok(Cas::Conflict(index)) = acquired {
+                expected = index;
             } else if let Err(reason) = acquired {
                 tracing::warn!(reason, "passive: cannot establish ownership");
             }
             tokio::select! {
                 _ = stop.cancelled() => break,
-                _ = sleep(Duration::from_secs(1)) => {}
+                _ = sleep(OBSERVATION) => {}
             }
         }
         Ok(())

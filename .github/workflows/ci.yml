@@ -112,6 +112,14 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --all --check
       - run: cargo test --locked
+      - name: Verify five-second crash and partition handoff against Nomad
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 https://releases.hashicorp.com/nomad/2.0.0/nomad_2.0.0_linux_amd64.zip
+          echo '01d175b8467c2d694ab65755da4bb4d6d771bf8e38d411bf80e17a03f9b83419  nomad_2.0.0_linux_amd64.zip' | sha256sum -c -
+          unzip -q nomad_2.0.0_linux_amd64.zip nomad
+          cd "$GITHUB_WORKSPACE/examples/rust_example"
+          PATH="$RUNNER_TEMP:$PATH" cargo test --locked --test native_demo standby_handoff_and_partition_without_hub -- --ignored --exact
       - run: cargo test --locked --features device-lab --all-targets
       - run: cargo clippy --locked --all-features --all-targets -- -D warnings
       - name: Explicit local soak (manual workflow only)

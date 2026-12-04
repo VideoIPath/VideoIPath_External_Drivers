@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "standby": "nomad-lock-v1",
+  "standby": "nomad-cas-v2",
   "controlHealth": {"port": 8080, "path": "/control"},
   "inputs": [
     {"name":"replicas","env":"DRIVER_REPLICAS","type":"integer","required":false,"default":1,"minimum":1,"maximum":3,"description":"1 runs a single driver. 2 or 3 enables cooperative standby on distinct Nomad clients with a device-scoped lock policy."},

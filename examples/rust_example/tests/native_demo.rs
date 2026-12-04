@@ -296,7 +296,7 @@ async fn standby_handoff_and_partition_without_hub() {
     let (dir, mut command, backend, tls) = fixture().await;
     let mut listeners = vec![];
     let mut ports = vec![];
-    for _ in 0..5 {
+    for _ in 0..6 {
         let socket = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         ports.push(socket.local_addr().unwrap());
         listeners.push(socket);
@@ -320,21 +320,31 @@ async fn standby_handoff_and_partition_without_hub() {
     );
     let a = dir.path().join("a");
     let b = dir.path().join("b");
+    let c = dir.path().join("c");
     std::fs::create_dir(&a).unwrap();
     std::fs::create_dir(&b).unwrap();
+    std::fs::create_dir(&c).unwrap();
     let _proxy_a = task_api(&a, ports[0].port()).await;
     let proxy_b = task_api(&b, ports[0].port()).await;
+    let _proxy_c = task_api(&c, ports[0].port()).await;
     command
-        .env("DRIVER_REPLICAS", "2")
+        .env("DRIVER_REPLICAS", "3")
         .env("NOMAD_NAMESPACE", "default")
         .env("NOMAD_TOKEN", "local-test-identity");
     // Separate command builders use the exact same device UUID and TLS target.
     let mut other = Command::new(BIN);
+    let mut third = Command::new(BIN);
     other.args(command.get_args()).env_clear();
+    third.args(command.get_args()).env_clear();
     for (key, value) in command.get_envs() {
         other.env(key, value.unwrap());
+        third.env(key, value.unwrap());
     }
-    for (cmd, home, port) in [(&mut command, &a, ports[3]), (&mut other, &b, ports[4])] {
+    for (cmd, home, port) in [
+        (&mut command, &a, ports[3]),
+        (&mut other, &b, ports[4]),
+        (&mut third, &c, ports[5]),
+    ] {
         cmd.env("DRIVER_LOCK_DIRECTORY", home)
             .env("DRIVER_STATE_DIRECTORY", home)
             .env("NOMAD_SECRETS_DIR", home)
@@ -343,7 +353,7 @@ async fn standby_handoff_and_partition_without_hub() {
     let mut first = Process::spawn(&mut command, dir.path());
     // Allow the new Raft server to elect a leader and install its encryption key.
     let mut ws = accept_within(&backend, &tls, Duration::from_secs(25)).await;
-    let mut second = Process::spawn(&mut other, dir.path());
+    let _second = Process::spawn(&mut other, dir.path());
     wait_path(ports[4], "/standby", 200).await;
     wait_probe(ports[4], 503).await;
     assert!(
@@ -360,6 +370,7 @@ async fn standby_handoff_and_partition_without_hub() {
     // Exercise at least one renewal before isolating the owner.
     tokio::time::sleep(Duration::from_secs(3)).await;
     exchange(&mut ws, 2, "get_structure", json!({})).await;
+    let partition = tokio::time::Instant::now();
     proxy_b.abort();
     let _ = proxy_b.await;
     bounded("isolated owner closes its session", async {
@@ -374,10 +385,37 @@ async fn standby_handoff_and_partition_without_hub() {
         }
     }).await;
     wait_probe(ports[4], 503).await;
-    let mut ws = accept_within(&backend, &tls, Duration::from_secs(35)).await;
-    exchange(&mut ws, 3, "get_structure", json!({})).await;
-    returned.terminate().await;
-    second.terminate().await;
+    let mut ws = tokio::time::timeout_at(partition + Duration::from_secs(5), async {
+        let mut ws = accept(&backend, &tls).await;
+        exchange(&mut ws, 3, "get_structure", json!({})).await;
+        ws
+    })
+    .await
+    .expect("usable successor within five seconds of partition");
+
+    // Reconnect the isolated replica and add a second contender. Kill the
+    // communicating owner without running its shutdown path.
+    std::fs::remove_file(b.join("api.sock")).unwrap();
+    let _restored = task_api(&b, ports[0].port()).await;
+    let _third = Process::spawn(&mut third, dir.path());
+    wait_path(ports[4], "/standby", 200).await;
+    wait_path(ports[5], "/standby", 200).await;
+    exchange(&mut ws, 4, "get_structure", json!({})).await;
+    bounded("usable successor within five seconds of SIGKILL", async {
+        returned.child.kill().unwrap();
+        returned.child.wait().unwrap();
+        let mut successor = accept(&backend, &tls).await;
+        exchange(&mut successor, 5, "get_structure", json!({})).await;
+        ws = successor;
+    })
+    .await;
+    assert!(
+        timeout(Duration::from_secs(3), backend.accept())
+            .await
+            .is_err(),
+        "a competing standby opened a second session"
+    );
+    exchange(&mut ws, 6, "get_structure", json!({})).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

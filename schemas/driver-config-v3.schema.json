@@ -7,7 +7,7 @@
   "required": ["schemaVersion", "inputs"],
   "properties": {
     "schemaVersion": { "const": 3 },
-    "standby": { "const": "nomad-lock-v1" },
+    "standby": { "enum": ["nomad-lock-v1", "nomad-cas-v2"] },
     "inputs": { "type": "array", "items": { "$ref": "#/$defs/input" } },
     "controlHealth": {
       "description": "Combined driver check: both the authenticated VideoIPath session and device communication are working.",

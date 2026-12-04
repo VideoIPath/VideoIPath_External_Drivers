@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.0] — Unreleased
+
+- Uses `nomad-cas-v2` for fast cooperative crash and partition handoff with two or three replicas, reusing the device's existing Nomad variable write grant. Single-replica deployments still run without election.
+- Requires Driver Hub support for `nomad-cas-v2`. Stop and verify exit of all replicas before migrating from, or rolling back to, 0.7.0. Never mix the two election protocols.
+
 ## [0.7.0] — 2026-12-04
 
 - Adds optional Nomad active/passive standby (two or three replicas). One replica remains the default. Driver Hub v0.2.3 or later is required for the v3 declaration. The `VERSION` file identifies the software version separately from Hub's unique local build ID.

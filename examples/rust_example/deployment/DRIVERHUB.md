@@ -4,7 +4,7 @@
 
 ## Import and configure
 
-1. Version 0.7.0 uses declaration schema v3 and requires Driver Hub v0.2.3 or later. Transfer the release record, `driver-config.json`, the named `.oci.tar.gz` and `deployment.tar.gz`. DriverHub must verify their checksums, image digest and platform before installation. A local package is a customer build. Retain the verified files for recovery.
+1. Version 0.8.0 requires a Driver Hub build that understands the schema v3 standby protocol `nomad-cas-v2`. Transfer the release record, `driver-config.json`, the named `.oci.tar.gz` and `deployment.tar.gz`. DriverHub must verify their checksums, image digest and platform before installation. A local package is a customer build. Retain the verified files for recovery.
 2. Import the verified OCI image into the local runtime. Without DriverHub, on a matching host with Skopeo, decompress the verified image archive to `image.tar` and run `skopeo copy oci-archive:image.tar docker-daemon:local/rust-example:<unique-tag>` using a unique local tag for this digest. Extract the verified deployment bundle into a new directory and run the remaining commands there.
 3. Set `DRIVER_IMAGE` to the verified local image reference and `COMPOSE_PROJECT_NAME` to the persistent name for this instance. DriverHub's site configuration or a manually prepared `.env` supplies these deployment settings. The bundled `.env.example` documents defaults and host controls.
 4. Supply the full `wss://<host>/x-driver/v1` endpoint, a stable non-placeholder node UUID, and a local credential reference for `videoipathToken`. The process reads the resolved secret in `VIDEOIPATH_TOKEN`; it does not read a token file. Keep actual values out of release files and logs. For manual Compose, copy `.env.example` to `.env` with mode `0600`; edit privately and single-quote literal values containing `$` or `#`. Exported environment variables take precedence over `.env`.
@@ -48,7 +48,9 @@ Back up the protected site settings, UUID, CA references and the previous four p
 
 ### Active/passive standby (schema v3)
 
-With Driver Hub v0.2.3 or later, set `replicas` to 2 or 3 to run one active driver and up to two standbys on distinct eligible Nomad clients. Each replica uses Nomad's Task API and the task's workload identity to contend for the same Nomad Variable lock, `driver-standby/<node UUID>`, in the job's namespace. Only the lock holder connects to VideoIPath. The demo's in-memory settings are local to each replica.
+Set `replicas` to 2 or 3 to run one active driver and up to two standbys on distinct eligible Nomad clients. Each replica uses the Nomad Task API and its workload identity to conditionally update `driver-standby/<node UUID>` in the job's namespace. Only the confirmed owner connects to VideoIPath. The demo's in-memory settings are local to each replica.
+
+For upgrade or rollback between `nomad-lock-v1` (0.7.0) and `nomad-cas-v2` (0.8.0), stop the deployment and confirm **all** previous driver processes have exited before changing versions. Do not edit or delete the coordination variable while any replica can still run. The namespace, device UUID and ACL path stay the same.
 
 #### Configure Nomad lock access
 
@@ -87,4 +89,4 @@ HCL
 
 #### Verify the deployment
 
-Use `nomad job status -namespace='*'` to confirm that the job is in the namespace covered by the policy. Once the replicas settle, expect one active replica with `active: Nomad lease acquired` in its log and a successful `GET /control` once connected. The other replicas should return `200` from `GET /standby` on the control port. A lock already held by another replica is normal. Repeated `passive: cannot establish ownership` warnings indicate the lock request failed; check the job namespace, policy attachment and lock path first. The warning can also represent a non-ACL rejection.
+Use `nomad job status -namespace='*'` to confirm that the job is in the namespace covered by the policy. Once the replicas settle, expect one active replica with `active: Nomad lease acquired` in its log and a successful `GET /control` once connected. The other replicas should return `200` from `GET /standby` on the control port. A conflicting heartbeat revision is normal. Repeated `passive: cannot establish ownership` warnings indicate that coordination failed; check the job namespace, policy attachment, variable path and Nomad latency. A five-second handoff target assumes a ready standby, responsive Nomad quorum and a reachable backend. Measure the first successful device operation after the fault independently of Hub's health-check sampling.
