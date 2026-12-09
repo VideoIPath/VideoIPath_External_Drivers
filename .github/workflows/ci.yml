@@ -175,7 +175,7 @@ jobs:
       - name: Restore a verified image for runtime-only changes
         id: verified
         if: needs.changes.outputs.runtime == 'true'
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.inputs.outputs.key }}
           path: ${{ runner.temp }}/rust-example.tar
